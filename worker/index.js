@@ -20,4 +20,39 @@ if(p==="/api/dashboard"&&req.method==="GET"){let stats=await env.DB.prepare("SEL
 if(p==="/api/churches"&&req.method==="GET"){let q=clean(url.searchParams.get("q"),100),s=url.searchParams.get("status"),sql="SELECT id,name,code,email,phone,city,state,country,is_active,created_at FROM churches WHERE (name LIKE ? OR code LIKE ? OR city LIKE ?)",args=["%"+q+"%","%"+q+"%","%"+q+"%"];if(s==="active"||s==="inactive"){sql+=" AND is_active=?";args.push(s==="active"?1:0)}sql+=" ORDER BY name COLLATE NOCASE LIMIT 250";let r=await env.DB.prepare(sql).bind(...args).all();return out({churches:r.results},200,h)}
 if(p==="/api/churches"&&req.method==="POST"){let b=await req.json(),name=clean(b.name,120),code=clean(b.code,24).toUpperCase();if(name.length<2||!/^[A-Z0-9_-]{2,24}$/.test(code))return out({error:"Enter a church name and unique code (2–24 letters/numbers)"},400,h);let id=uid();try{await env.DB.prepare("INSERT INTO churches(id,name,code,email,phone,city,state,country,is_active,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id,name,code,clean(b.email,190)||null,clean(b.phone,40)||null,clean(b.city,100)||null,clean(b.state,100)||null,clean(b.country,80)||"India",b.is_active===false?0:1,u.id,u.id).run()}catch{return out({error:"Could not create church; its code may already exist"},409,h)}await audit(env,u,"CREATE","church",id,{name,code},ip);return out({ok:true,id},201,h)}
 let m=p.match(/^\/api\/churches\/([0-9a-f-]+)$/i);if(m&&req.method==="PUT"){let b=await req.json(),name=clean(b.name,120),code=clean(b.code,24).toUpperCase();if(name.length<2||!/^[A-Z0-9_-]{2,24}$/.test(code))return out({error:"Enter a valid name and code"},400,h);try{let r=await env.DB.prepare("UPDATE churches SET name=?,code=?,email=?,phone=?,city=?,state=?,country=?,is_active=?,updated_by=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(name,code,clean(b.email,190)||null,clean(b.phone,40)||null,clean(b.city,100)||null,clean(b.state,100)||null,clean(b.country,80)||"India",b.is_active===false?0:1,u.id,m[1]).run();if(!r.meta.changes)return out({error:"Church not found"},404,h)}catch{return out({error:"Could not update church; its code may already exist"},409,h)}await audit(env,u,"UPDATE","church",m[1],{name,code},ip);return out({ok:true},200,h)}
+
+const moduleDefs={
+members:{table:"members",fields:["church_id","member_code","name","email","phone","gender","date_of_birth","address","city","status","joined_at"]},
+groups:{table:"groups_data",fields:["church_id","name","description","leader_member_id","meeting_day","meeting_time","is_active"]},
+attendance:{table:"attendance_sessions",fields:["church_id","title","session_date","service_name"]},
+events:{table:"events",fields:["church_id","title","description","start_at","end_at","venue","status"]},
+songs:{table:"songs",fields:["church_id","title","language","lyrics","audio_url","video_url","status"]},
+verses:{table:"daily_verses",fields:["church_id","verse_date","reference","text","language","status"]},
+quizzes:{table:"quizzes",fields:["church_id","title","description","status","starts_at","ends_at"]},
+finance:{table:"finance_entries",fields:["church_id","entry_type","category","amount_minor","currency","entry_date","description"]},
+notifications:{table:"notification_requests",fields:["church_id","title","message","audience"]},
+approvals:{table:"approvals",fields:["church_id","request_type","request_id","review_note"]},
+transfers:{table:"member_transfers",fields:["member_id","from_church_id","to_church_id","reason"]},
+assignments:{table:"admin_assignments",fields:["user_id","church_id","module_key","can_view","can_create","can_edit","can_delete"]}
+};
+let mm=p.match(/^\\/api\\/modules\\/([a-z]+)$/);
+if(mm&&moduleDefs[mm[1]]){
+ const def=moduleDefs[mm[1]];
+ if(req.method==="GET"){
+  let rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
+  return out({items:rows.results},200,h);
+ }
+ if(req.method==="POST"){
+  let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
+  if(!keys.length)return out({error:"Enter module data"},400,h);
+  if(["members","groups","attendance","events","finance"].includes(mm[1])&&!b.church_id)return out({error:"Select a church"},400,h);
+  let id=uid(),cols=["id",...keys],vals=[id,...keys.map(k=>b[k]=== ""?null:b[k])];
+  if(mm[1]==="attendance") {cols.push("created_by");vals.push(u.id)}
+  if(mm[1]==="events"||mm[1]==="finance"){cols.push("created_by");vals.push(u.id)}
+  let sql="INSERT INTO "+def.table+"("+cols.join(",")+") VALUES("+cols.map(()=>"?").join(",")+")";
+  try{await env.DB.prepare(sql).bind(...vals).run()}catch(err){return out({error:"Could not save this record. Check required fields and linked records."},400,h)}
+  await audit(env,u,"CREATE",mm[1],id,{module:mm[1]},ip);
+  return out({ok:true,id},201,h);
+ }
+}
 return out({error:"Not found"},404,h)}catch(err){console.error("Worker request failed",{path:p,method:req.method,error:err?.message||String(err)});return out({error:"Server error"},500,h)}}};
