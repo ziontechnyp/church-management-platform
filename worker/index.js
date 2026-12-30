@@ -1,4 +1,4 @@
-const cors=(o,e)=>({"Access-Control-Allow-Origin":o===e.ALLOWED_ORIGIN?o:"null","Access-Control-Allow-Methods":"GET,POST,PUT,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"});
+const cors=(o,e)=>({"Access-Control-Allow-Origin":o===e.ALLOWED_ORIGIN?o:"null","Access-Control-Allow-Methods":"GET,POST,PUT,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization,X-Bootstrap-Token","Access-Control-Max-Age":"86400","Vary":"Origin"});
 const out=(x,s=200,h={})=>new Response(JSON.stringify(x),{status:s,headers:{"Content-Type":"application/json",...h}});
 const clean=(x,n=160)=>typeof x==="string"?x.trim().slice(0,n):"";
 const uid=()=>crypto.randomUUID();
