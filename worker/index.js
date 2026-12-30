@@ -22,7 +22,7 @@ if(p==="/api/attendance"&&req.method==="GET"){
  let rows=await env.DB.prepare("SELECT s.*,COUNT(r.id) marked_count FROM attendance_sessions s LEFT JOIN attendance_records r ON r.session_id=s.id WHERE s.church_id=? GROUP BY s.id ORDER BY s.session_date DESC,s.created_at DESC LIMIT 100").bind(churchId).all();return out({sessions:rows.results},200,h)
 }
 if(p==="/api/attendance"&&req.method==="POST"){
- let b=await req.json(),churchId=clean(b.church_id,64),title=clean(b.title,120),date=clean(b.session_date,20);if(!churchId||!title||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return out({error:"Church, session title and valid date are required"},400,h);
+ let b=await req.json(),churchId=clean(b.church_id,64),title=clean(b.title,120),date=clean(b.session_date,20);if(!churchId||!title||!/^\d{4}-\d{2}-\d{2}$/.test(date))return out({error:"Church, session title and valid date are required"},400,h);
  if(u.role!=="MAIN_ADMIN"){let perm=await env.DB.prepare("SELECT can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='attendance'").bind(u.id,churchId).first();if(!perm?.can_create)return out({error:"You cannot create attendance sessions for this church"},403,h)}
  let id=uid();await env.DB.prepare("INSERT INTO attendance_sessions(id,church_id,title,session_date,service_name,created_by) VALUES(?,?,?,?,?,?)").bind(id,churchId,title,date,clean(b.service_name,80)||null,u.id).run();await audit(env,u,"CREATE","attendance_session",id,{church_id:churchId,session_date:date},ip);return out({ok:true,id},201,h)
 }
