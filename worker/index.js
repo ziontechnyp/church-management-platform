@@ -15,6 +15,30 @@ if(p==="/api/setup"&&req.method==="POST"){if(!env.BOOTSTRAP_TOKEN||req.headers.g
 if(p==="/api/login"&&req.method==="POST"){let b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||""),u=await env.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role,u.password_hash FROM users u LEFT JOIN admin_accounts a ON a.user_id=u.id AND a.is_active=1 WHERE u.email=? AND u.is_active=1").bind(email).first();if(!u||!await check(password,u.password_hash))return out({error:"Invalid email or password"},401,h);let t=enc(crypto.getRandomValues(new Uint8Array(32))),ex=new Date(Date.now()+28800000).toISOString();await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(uid(),u.id,await th(t),ex).run();return out({token:t,user:{id:u.id,name:u.name,email:u.email,role:u.role},expiresAt:ex},200,h)}
 let u=await auth(req,env);if(!u)return out({error:"Authentication required"},401,h);
 if(p==="/api/logout"&&req.method==="POST"){let t=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await th(t)).run();return out({ok:true},200,h)}
+let attendanceRoute=p.match(/^\/api\/attendance\/([0-9a-f-]+)\/records$/i);
+if(p==="/api/attendance"&&req.method==="GET"){
+ let churchId=url.searchParams.get("church_id");if(!churchId)return out({error:"Choose a church"},400,h);
+ if(u.role!=="MAIN_ADMIN"){let perm=await env.DB.prepare("SELECT can_view FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='attendance'").bind(u.id,churchId).first();if(!perm?.can_view)return out({error:"Access denied"},403,h)}
+ let rows=await env.DB.prepare("SELECT s.*,COUNT(r.id) marked_count FROM attendance_sessions s LEFT JOIN attendance_records r ON r.session_id=s.id WHERE s.church_id=? GROUP BY s.id ORDER BY s.session_date DESC,s.created_at DESC LIMIT 100").bind(churchId).all();return out({sessions:rows.results},200,h)
+}
+if(p==="/api/attendance"&&req.method==="POST"){
+ let b=await req.json(),churchId=clean(b.church_id,64),title=clean(b.title,120),date=clean(b.session_date,20);if(!churchId||!title||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return out({error:"Church, session title and valid date are required"},400,h);
+ if(u.role!=="MAIN_ADMIN"){let perm=await env.DB.prepare("SELECT can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='attendance'").bind(u.id,churchId).first();if(!perm?.can_create)return out({error:"You cannot create attendance sessions for this church"},403,h)}
+ let id=uid();await env.DB.prepare("INSERT INTO attendance_sessions(id,church_id,title,session_date,service_name,created_by) VALUES(?,?,?,?,?,?)").bind(id,churchId,title,date,clean(b.service_name,80)||null,u.id).run();await audit(env,u,"CREATE","attendance_session",id,{church_id:churchId,session_date:date},ip);return out({ok:true,id},201,h)
+}
+if(attendanceRoute&&req.method==="GET"){
+ let s=await env.DB.prepare("SELECT * FROM attendance_sessions WHERE id=?").bind(attendanceRoute[1]).first();if(!s)return out({error:"Session not found"},404,h);
+ if(u.role!=="MAIN_ADMIN"){let perm=await env.DB.prepare("SELECT can_view FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='attendance'").bind(u.id,s.church_id).first();if(!perm?.can_view)return out({error:"Access denied"},403,h)}
+ let rows=await env.DB.prepare("SELECT m.id member_id,m.member_code,m.name,m.phone,COALESCE(r.status,'') status,r.reason FROM members m LEFT JOIN attendance_records r ON r.member_id=m.id AND r.session_id=? WHERE m.church_id=? AND m.status='ACTIVE' ORDER BY m.name COLLATE NOCASE").bind(s.id,s.church_id).all();return out({session:s,members:rows.results},200,h)
+}
+if(attendanceRoute&&req.method==="POST"){
+ let s=await env.DB.prepare("SELECT * FROM attendance_sessions WHERE id=?").bind(attendanceRoute[1]).first();if(!s)return out({error:"Session not found"},404,h);
+ if(u.role!=="MAIN_ADMIN"){let perm=await env.DB.prepare("SELECT can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='attendance'").bind(u.id,s.church_id).first();if(!perm?.can_create)return out({error:"You cannot mark attendance for this church"},403,h)}
+ let b=await req.json(),items=Array.isArray(b.records)?b.records:[];if(!items.length||items.length>1000)return out({error:"Provide between 1 and 1000 attendance records"},400,h);
+ let valid=["PRESENT","ABSENT","LATE","EARLY_OUT","HALF_DAY","ON_LEAVE"],saved=0;
+ for(const item of items){if(!valid.includes(item.status))continue;let member=await env.DB.prepare("SELECT id FROM members WHERE id=? AND church_id=? AND status='ACTIVE'").bind(item.member_id,s.church_id).first();if(!member)continue;await env.DB.prepare("INSERT INTO attendance_records(id,session_id,member_id,status,reason,marked_by) VALUES(?,?,?,?,?,?) ON CONFLICT(session_id,member_id) DO UPDATE SET status=excluded.status,reason=excluded.reason,marked_by=excluded.marked_by").bind(uid(),s.id,member.id,item.status,clean(item.reason,300)||null,u.id).run();saved++}
+ await audit(env,u,"MARK_ATTENDANCE","attendance_session",s.id,{records_saved:saved},ip);return out({ok:true,saved},200,h)
+}
 let memberIdRoute=p.match(/^\/api\/members\/([0-9a-f-]+)$/i);
 if(p==="/api/members"&&req.method==="GET"){
  let churchId=url.searchParams.get("church_id"),q=clean(url.searchParams.get("q"),100);
