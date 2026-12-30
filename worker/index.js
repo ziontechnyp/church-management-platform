@@ -15,7 +15,7 @@ if(p==="/api/setup"&&req.method==="POST"){if(!env.BOOTSTRAP_TOKEN||req.headers.g
 if(p==="/api/login"&&req.method==="POST"){let b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||""),u=await env.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role,u.password_hash FROM users u LEFT JOIN admin_accounts a ON a.user_id=u.id AND a.is_active=1 WHERE u.email=? AND u.is_active=1").bind(email).first();if(!u||!await check(password,u.password_hash))return out({error:"Invalid email or password"},401,h);let t=enc(crypto.getRandomValues(new Uint8Array(32))),ex=new Date(Date.now()+28800000).toISOString();await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(uid(),u.id,await th(t),ex).run();return out({token:t,user:{id:u.id,name:u.name,email:u.email,role:u.role},expiresAt:ex},200,h)}
 let u=await auth(req,env);if(!u)return out({error:"Authentication required"},401,h);
 if(p==="/api/logout"&&req.method==="POST"){let t=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await th(t)).run();return out({ok:true},200,h)}
-let memberIdRoute=p.match(/^\\/api\\/members\\/([0-9a-f-]+)$/i);
+let memberIdRoute=p.match(/^\/api\/members\/([0-9a-f-]+)$/i);
 if(p==="/api/members"&&req.method==="GET"){
  let churchId=url.searchParams.get("church_id"),q=clean(url.searchParams.get("q"),100);
  if(u.role!=="MAIN_ADMIN"){if(!churchId)return out({error:"Choose an assigned church"},403,h);let perm=await env.DB.prepare("SELECT can_view FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='members'").bind(u.id,churchId).first();if(!perm?.can_view)return out({error:"Access denied"},403,h)}
