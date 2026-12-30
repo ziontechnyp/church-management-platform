@@ -1,0 +1,10 @@
+name = "church-management-platform-api"
+main = "worker/index.js"
+compatibility_date = "2026-12-30"
+[vars]
+ALLOWED_ORIGIN = "https://ziontechnyp.github.io"
+[[d1_databases]]
+binding = "DB"
+database_name = "church-management-platform"
+database_id = "83044272-9809-4636-b8c8-a45c093d216b"
+migrations_dir = "worker/migrations"
