@@ -42,7 +42,7 @@ approvals:{table:"approvals",fields:["church_id","request_type","request_id","re
 transfers:{table:"member_transfers",fields:["member_id","from_church_id","to_church_id","reason"]},
 assignments:{table:"admin_assignments",fields:["user_id","church_id","module_key","can_view","can_create","can_edit","can_delete"]}
 };
-let mm=p.match(/^\\/api\\/modules\\/([a-z]+)$/);
+let mm=p.match(/^\/api\/modules\/([a-z]+)$/);
 if(mm&&moduleDefs[mm[1]]){
  const def=moduleDefs[mm[1]];
  let scopedChurch=null;
