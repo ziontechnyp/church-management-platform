@@ -191,4 +191,17 @@ if(mm&&moduleDefs[mm[1]]){
   return out({ok:true,id},201,h);
  }
 }
+let moduleRecordRoute=p.match(/^\/api\/modules\/([a-z]+)\/([0-9a-f-]+)$/i);
+if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
+ const key=moduleRecordRoute[1],def=moduleDefs[key];
+ if(["members","attendance","transfers","assignments","approvals"].includes(key))return out({error:"Use the dedicated management workflow for this module"},400,h);
+ let old=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE id=?").bind(moduleRecordRoute[2]).first();if(!old)return out({error:"Record not found"},404,h);
+ if(u.role!=="MAIN_ADMIN"){let permission=await env.DB.prepare("SELECT can_edit FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,old.church_id,key).first();if(!permission?.can_edit)return out({error:"You cannot edit this module record"},403,h)}
+ let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
+ if(!keys.length)return out({error:"No editable fields supplied"},400,h);
+ if(b.church_id&&b.church_id!==old.church_id)return out({error:"Moving records between churches is not allowed here"},400,h);
+ let vals=keys.map(k=>b[k]===""?null:k==="amount_minor"||k.startsWith("can_")?Number(b[k]):b[k]);
+ try{await env.DB.prepare("UPDATE "+def.table+" SET "+keys.map(k=>k+"=?").join(",")+" WHERE id=?").bind(...vals,old.id).run()}catch{return out({error:"Record could not be updated. Check required fields."},400,h)}
+ await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)
+}
 return out({error:"Not found"},404,h)}catch(err){console.error("Worker request failed",{path:p,method:req.method,error:err?.message||String(err)});return out({error:"Server error"},500,h)}}};
