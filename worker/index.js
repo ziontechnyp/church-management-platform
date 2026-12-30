@@ -42,29 +42,33 @@ approvals:{table:"approvals",fields:["church_id","request_type","request_id","re
 transfers:{table:"member_transfers",fields:["member_id","from_church_id","to_church_id","reason"]},
 assignments:{table:"admin_assignments",fields:["user_id","church_id","module_key","can_view","can_create","can_edit","can_delete"]}
 };
-let mm=p.match(/^\/api\/modules\/([a-z]+)$/);
+let mm=p.match(/^\\/api\\/modules\\/([a-z]+)$/);
 if(mm&&moduleDefs[mm[1]]){
  const def=moduleDefs[mm[1]];
+ let scopedChurch=null;
  if(u.role!=="MAIN_ADMIN"){
   if(["assignments","approvals"].includes(mm[1]))return out({error:"Access denied"},403,h);
-  let churchId=url.searchParams.get("church_id");
-  if(req.method==="POST"){let body=await req.clone().json().catch(()=>({}));churchId=body.church_id||body.from_church_id||churchId}
-  if(!churchId)return out({error:"Choose an assigned church"},403,h);
-  let permission=await env.DB.prepare("SELECT can_view,can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,churchId,mm[1]).first();
+  scopedChurch=url.searchParams.get("church_id");
+  if(req.method==="POST"){let body=await req.clone().json().catch(()=>({}));scopedChurch=body.church_id||body.from_church_id||scopedChurch}
+  if(!scopedChurch)return out({error:"Choose an assigned church"},403,h);
+  let permission=await env.DB.prepare("SELECT can_view,can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,scopedChurch,mm[1]).first();
   if(!permission||!(req.method==="GET"?permission.can_view:permission.can_create))return out({error:"Access denied for this church or module"},403,h);
-
- const def=moduleDefs[mm[1]];
+ }
  if(req.method==="GET"){
-  let rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
+  let rows;
+  if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
+  else if(mm[1]==="transfers")rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE from_church_id=? OR to_church_id=? ORDER BY created_at DESC LIMIT 200").bind(scopedChurch,scopedChurch).all();
+  else rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? ORDER BY created_at DESC LIMIT 200").bind(scopedChurch).all();
   return out({items:rows.results},200,h);
  }
  if(req.method==="POST"){
   let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
   if(!keys.length)return out({error:"Enter module data"},400,h);
   if(["members","groups","attendance","events","finance"].includes(mm[1])&&!b.church_id)return out({error:"Select a church"},400,h);
-  let id=uid(),cols=["id",...keys],vals=[id,...keys.map(k=>b[k]=== ""?null:b[k])];
-  if(mm[1]==="attendance") {cols.push("created_by");vals.push(u.id)}
-  if(mm[1]==="events"||mm[1]==="finance"){cols.push("created_by");vals.push(u.id)}
+  let id=uid(),cols=["id",...keys],vals=[id,...keys.map(k=>b[k]===""?null:k==="amount_minor"||k.startsWith("can_")?Number(b[k]):b[k])];
+  if(mm[1]==="attendance"||mm[1]==="events"||mm[1]==="finance"){cols.push("created_by");vals.push(u.id)}
+  if(mm[1]==="notifications"){cols.push("requested_by");vals.push(u.id)}
+  if(mm[1]==="transfers"){cols.push("requested_by");vals.push(u.id)}
   let sql="INSERT INTO "+def.table+"("+cols.join(",")+") VALUES("+cols.map(()=>"?").join(",")+")";
   try{await env.DB.prepare(sql).bind(...vals).run()}catch(err){return out({error:"Could not save this record. Check required fields and linked records."},400,h)}
   await audit(env,u,"CREATE",mm[1],id,{module:mm[1]},ip);
