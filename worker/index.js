@@ -3,7 +3,7 @@ const out=(x,s=200,h={})=>new Response(JSON.stringify(x),{status:s,headers:{"Con
 const clean=(x,n=160)=>typeof x==="string"?x.trim().slice(0,n):"";
 const uid=()=>crypto.randomUUID();
 const enc=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
-async function pw(p,s){let k=await crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]);return enc(await crypto.subtle.deriveBits({name:"PBKDF2",salt:s,iterations:310000,hash:"SHA-256"},k,256))}
+async function pw(p,s){let k=await crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]);return enc(await crypto.subtle.deriveBits({name:"PBKDF2",salt:s,iterations:100000,hash:"SHA-256"},k,256))}
 async function hash(p){let s=crypto.getRandomValues(new Uint8Array(16));return "pbkdf2$"+enc(s)+"$"+await pw(p,s)}
 async function check(p,v){try{let a=v.split("$"),s=Uint8Array.from(atob(a[1].replace(/-/g,"+").replace(/_/g,"/")+"=="),c=>c.charCodeAt(0));return await pw(p,s)===a[2]}catch{return false}}
 async function th(t){return enc(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)))}
