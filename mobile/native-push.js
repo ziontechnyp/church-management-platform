@@ -20,6 +20,13 @@ async function setupListeners() {
     FirebaseMessaging.addListener("notificationActionPerformed", event => {
       emit("zion:push-open", event?.notification?.data || {});
     }),
+    FirebaseMessaging.addListener("tokenReceived", event => {
+      const token = event?.token || "";
+      if (token && currentChurch && currentApi) {
+        cachedToken = token;
+        saveToken(currentChurch, currentApi, token).catch(error => console.warn("Could not refresh the push token.", error));
+      }
+    }),
     FirebaseMessaging.addListener("notificationReceived", async event => {
       const notification = event?.notification || {};
       emit("zion:push-received", notification);
