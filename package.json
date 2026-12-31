@@ -1,0 +1,24 @@
+{
+  "name": "zion-church-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zion Church User App packaged for Android and iOS with Capacitor",
+  "scripts": {
+    "cap:sync": "cap sync",
+    "cap:add:android": "cap add android",
+    "cap:add:ios": "cap add ios",
+    "cap:open:android": "cap open android",
+    "cap:open:ios": "cap open ios",
+    "android:run": "cap run android",
+    "ios:run": "cap run ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.0.0",
+    "@capacitor/core": "9.0.0",
+    "@capacitor/ios": "9.0.0",
+    "@capacitor-firebase/messaging": "9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.0.0"
+  }
+}
