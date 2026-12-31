@@ -68,7 +68,7 @@ Never commit APNs private keys, signing certificates, keystores, or passwords. K
 
 ## Store-release notes
 
-Google Play requires new apps and updates to target an Android API level within the current policy window. Re-check the exact target API requirement immediately before submission.
+As of 31 August 2026, Google Play requires new apps and app updates to target Android 16 (API level 36) or higher. Set and verify the final Android target SDK against this requirement, and re-check the Play Console policy immediately before submission.
 
 Apple requires an accessible privacy policy link in the app and in App Store Connect metadata. It must explain collection, use, third-party sharing, retention, and deletion/request processes. Apple also reviews minimum app functionality; the release must provide a useful native app experience rather than only acting as a thin website wrapper.
 
