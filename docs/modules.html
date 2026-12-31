@@ -1,44 +1,452 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Church content | Zion Admin</title><link rel="stylesheet" href="css/app.css"><link rel="stylesheet" href="css/admin.css"><script src="js/config.js"></script><script src="js/admin-shell.js" defer></script></head><body><div class="layout"><aside class="side">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Church content & tools | Zion Admin</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/admin.css">
+<script src="js/config.js"></script>
+<script src="js/admin-shell.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<aside class="side">
  <a class="brand" href="dashboard.html"><span class="brand-mark">Z</span><span class="brand-copy">Zion Admin<small>Church workspace</small></span></a>
- <div class="nav-section">Workspace</div><a href="dashboard.html" data-nav="dashboard.html"><span class="nav-icon">⌂</span>Overview</a>
- <a href="churches.html" data-nav="churches.html"><span class="nav-icon">▦</span>Churches</a><a href="members.html" data-nav="members.html"><span class="nav-icon">♙</span>Members</a>
- <div class="nav-section">People & operations</div><a href="admins.html" data-nav="admins.html"><span class="nav-icon">♧</span>Admin roles</a>
- <a href="attendance.html" data-nav="attendance.html"><span class="nav-icon">✓</span>Attendance</a><a href="modules.html" data-nav="modules.html"><span class="nav-icon">▤</span>Church content</a>
- <a href="approvals.html" data-nav="approvals.html"><span class="nav-icon">◷</span>Requests & approvals</a><div id="navlinks" class="nav-extra"></div>
+ <div class="nav-section">Workspace</div>
+ <a href="dashboard.html" data-nav="dashboard.html"><span class="nav-icon">⌂</span>Overview</a>
+ <a href="churches.html" data-nav="churches.html"><span class="nav-icon">▦</span>Churches</a>
+ <a href="members.html" data-nav="members.html"><span class="nav-icon">♙</span>Members</a>
+ <div class="nav-section">People & operations</div>
+ <a href="admins.html" data-nav="admins.html"><span class="nav-icon">♧</span>Admin roles</a>
+ <a href="attendance.html" data-nav="attendance.html"><span class="nav-icon">✓</span>Attendance</a>
+ <a href="modules.html" data-nav="modules.html"><span class="nav-icon">▤</span>Church content</a>
+ <a href="approvals.html" data-nav="approvals.html"><span class="nav-icon">◷</span>Requests & approvals</a>
+ <div id="navlinks" class="nav-extra"></div>
  <div class="nav-bottom"><a href="user/" target="_blank" rel="noopener"><span class="nav-icon">↗</span>Preview user app</a></div>
-</aside><main class="main"><header><b>Church content & tools</b><button id="out" class="secondary">Sign out</button></header><section class="content"><div class="page-head"><div><div class="eyebrow">CONTENT & OPERATIONS</div><h1 id="heading">Management modules</h1><p>Choose a section, select a church and manage its saved records. Your access level controls which actions are available.</p></div></div>
-<div id="notice" class="notice" role="status">Loading your assigned workspace…</div>
-<label style="max-width:430px">Current church<select id="churchFilter"><option value="">All churches (Main Admin)</option></select><small class="field-help">The selected church is used for new records and to filter the records shown below.</small></label>
-<div class="module-nav" id="modules"></div>
-<article class="card module-panel"><h2 id="moduleTitle">Choose a section</h2><p class="muted">Complete the fields below. Fields marked by the browser as required must be filled before saving.</p><form id="entry" class="module-form"></form><div class="formactions"><button class="primary" id="save" type="button" hidden>Save record</button><button class="secondary" id="cancelEdit" type="button" hidden>Cancel editing</button></div></article>
-<article class="card module-panel"><h2>Saved records</h2><p class="muted">Existing records for the selected module and church.</p><div class="tablewrap"><table class="module-table"><thead id="thead"></thead><tbody id="tbody"><tr><td>Select a section to view saved records.</td></tr></tbody></table></div></article></section></main></div><script>
-const token=sessionStorage.getItem('cmp_session'),$=id=>document.getElementById(id);if(!token)location.href='index.html';
-async function api(path,options={}){const r=await fetch(APP_CONFIG.API_BASE_URL+path,{...options,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Request failed');return d}
+</aside>
+
+<main class="main">
+<header><b>Church content & tools</b><button id="out" class="secondary">Sign out</button></header>
+<section class="content module-content">
+ <div class="page-head">
+  <div>
+   <div class="eyebrow">CHURCH WORKSPACE</div>
+   <h1>Church content & tools</h1>
+   <p>Choose what you want to manage. Each section has a short guide, a simple form and a list of saved records.</p>
+  </div>
+ </div>
+
+ <div id="notice" class="message" role="status"></div>
+ <div class="module-toolbar">
+  <label class="module-church-field">Working church
+   <select id="churchFilter" aria-label="Working church"><option value="">Loading churches…</option></select>
+   <small class="field-help">Choose a church to see its records. Main Admin can choose All churches.</small>
+  </label>
+  <label class="module-search-field">Find a section
+   <input id="moduleSearch" type="search" placeholder="Search events, songs, verses…" autocomplete="off">
+   <small class="field-help">Type a name to find a tool quickly.</small>
+  </label>
+ </div>
+
+ <div class="module-catalog-head">
+  <div><h2>What would you like to manage?</h2><p class="muted">Select a section to open its form and records.</p></div>
+  <span id="moduleCount" class="module-count"></span>
+ </div>
+ <div id="modules" class="module-groups"></div>
+ <div id="noModules" class="card module-empty" hidden>
+  <h2>No content sections assigned</h2>
+  <p class="muted">This account does not currently have permission to manage content for the selected church. Contact the Main Admin to request access.</p>
+ </div>
+
+ <section id="moduleWorkspace" class="module-workspace" hidden>
+  <div class="module-workspace-head">
+   <div class="module-workspace-title">
+    <div id="moduleIcon" class="module-large-icon">✦</div>
+    <div><div class="eyebrow">SELECTED SECTION</div><h2 id="moduleTitle">Events</h2><p id="moduleDescription" class="muted"></p></div>
+   </div>
+   <button id="backToSections" type="button" class="secondary">← All sections</button>
+  </div>
+
+  <div class="module-workspace-grid">
+   <article class="card module-form-card">
+    <div class="module-card-title"><div><h3 id="formHeading">Add a record</h3><p id="formHelp" class="muted">Complete the details below and save.</p></div><span id="formMode" class="module-mode">NEW</span></div>
+    <div id="scopeNote" class="module-scope-note"></div>
+    <form id="entry" class="module-form" novalidate></form>
+    <div class="formactions module-form-actions">
+     <button class="primary" id="save" type="button">Save record</button>
+     <button class="secondary" id="cancelEdit" type="button" hidden>Cancel editing</button>
+    </div>
+    <p id="formMessage" class="form-message" role="status"></p>
+   </article>
+
+   <article class="card module-records-card">
+    <div class="module-records-head"><div><h3>Saved records</h3><p class="muted">Records saved for the selected church.</p></div><button id="refreshRows" type="button" class="secondary">Refresh</button></div>
+    <div id="recordCount" class="record-count">Loading records…</div>
+    <div class="tablewrap"><table class="module-table"><thead id="thead"></thead><tbody id="tbody"><tr><td>Choose a section.</td></tr></tbody></table></div>
+   </article>
+  </div>
+ </section>
+</section>
+</main>
+</div>
+
+<script>
+const token=sessionStorage.getItem('cmp_session'),$=id=>document.getElementById(id);
+if(!token)location.href='index.html';
+
+async function api(path,options={}){
+ const response=await fetch(APP_CONFIG.API_BASE_URL+path,{...options,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(options.headers||{})}});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw Error(data.error||'Request failed');
+ return data;
+}
+
 const defs={
-members:{label:'Members',fields:[['church_id','Church','church'],['name','Full name'],['member_code','Member code'],['email','Email'],['phone','Phone'],['gender','Gender'],['date_of_birth','Date of birth','date'],['address','Address'],['city','City'],['status','Status','select','ACTIVE|INACTIVE|TRANSFER_PENDING'],['joined_at','Joined date','date']]},
-groups:{label:'Groups & ministries',fields:[['church_id','Church','church'],['name','Group name'],['description','Description','textarea'],['meeting_day','Meeting day'],['meeting_time','Meeting time']]},
-attendance:{label:'Attendance sessions',fields:[['church_id','Church','church'],['title','Session title'],['session_date','Date','date'],['service_name','Service / event']]},
-events:{label:'Events',fields:[['church_id','Church','church'],['title','Event title'],['description','Description','textarea'],['start_at','Start date and time','datetime-local'],['end_at','End date and time','datetime-local'],['venue','Venue'],['status','Status','select','DRAFT|PUBLISHED|CANCELLED']]},
-songs:{label:'Songs & media',fields:[['church_id','Church (optional)','church'],['title','Song title'],['language','Language'],['lyrics','Lyrics','textarea'],['audio_url','Audio URL'],['video_url','Video URL'],['status','Status','select','DRAFT|PUBLISHED']]},
-quotes:{label:'Quotes',fields:[['church_id','Church (optional)','church'],['quote_text','Quote text','textarea'],['author','Author / source'],['language','Language'],['status','Status','select','DRAFT|PUBLISHED']]},
-verses:{label:'Daily verses',fields:[['church_id','Church (optional)','church'],['verse_date','Date','date'],['reference','Bible reference'],['text','Verse text','textarea'],['language','Language'],['status','Status','select','DRAFT|PUBLISHED']]},
-quizzes:{label:'Quizzes & exams',fields:[['church_id','Church (optional)','church'],['title','Quiz / exam title'],['description','Description','textarea'],['starts_at','Starts at','datetime-local'],['ends_at','Ends at','datetime-local'],['status','Status','select','DRAFT|PUBLISHED|CLOSED']]},
-finance:{label:'Finance ledger',fields:[['church_id','Church','church'],['entry_type','Type','select','INCOME|EXPENSE'],['category','Category'],['amount_minor','Amount in paise (₹100 = 10000)'],['currency','Currency'],['entry_date','Date','date'],['description','Description','textarea']]},
-notifications:{label:'Notification requests',fields:[['church_id','Church (optional)','church'],['title','Title'],['message','Message','textarea'],['audience','Audience','select','CHURCH|ALL_MEMBERS|ADMINS']]},
-approvals:{label:'Approvals',fields:[['church_id','Church (optional)','church'],['request_type','Request type'],['request_id','Request ID'],['review_note','Review note','textarea']]},
-transfers:{label:'Member transfers',fields:[['member_id','Member ID'],['from_church_id','From church','church'],['to_church_id','To church','church'],['reason','Reason','textarea']]},
-assignments:{label:'Admin permissions',fields:[['user_id','Admin user ID'],['church_id','Church','church'],['module_key','Module key'],['can_view','Can view (1/0)'],['can_create','Can create (1/0)'],['can_edit','Can edit (1/0)'],['can_delete','Can delete (1/0)']]}
+ groups:{
+  label:'Groups & ministries',category:'Church life',icon:'♧',
+  description:'Organise prayer groups, youth groups, Bible studies and church ministries.',
+  help:'Create a group and add its regular meeting details.',
+  churchRequired:true,
+  fields:[
+   {key:'name',label:'Group or ministry name',required:true,placeholder:'e.g. Youth Fellowship'},
+   {key:'description',label:'What is this group about?',type:'textarea',wide:true,placeholder:'Briefly describe the purpose of this group.'},
+   {key:'meeting_day',label:'Meeting day',type:'select',options:[['','Choose a day'],['Sunday','Sunday'],['Monday','Monday'],['Tuesday','Tuesday'],['Wednesday','Wednesday'],['Thursday','Thursday'],['Friday','Friday'],['Saturday','Saturday']]},
+   {key:'meeting_time',label:'Meeting time',type:'time',help:'Optional. Add the usual start time.'},
+   {key:'is_active',label:'Group status',type:'select',options:[['1','Active'],['0','Inactive']]}
+  ],
+  columns:[['name','Group name'],['meeting_day','Meeting day'],['meeting_time','Meeting time'],['is_active','Status']]
+ },
+ events:{
+  label:'Events & programmes',category:'Church life',icon:'▦',
+  description:'Create church services, meetings, conferences, youth programmes and special events.',
+  help:'Add the event details. You can keep it as a draft until it is ready to publish.',
+  churchRequired:true,
+  fields:[
+   {key:'title',label:'Event name',required:true,placeholder:'e.g. Youth Christmas Celebration'},
+   {key:'start_at',label:'Start date and time',type:'datetime-local'},
+   {key:'end_at',label:'End date and time',type:'datetime-local'},
+   {key:'venue',label:'Venue',placeholder:'e.g. Main Church Hall'},
+   {key:'description',label:'Event details',type:'textarea',wide:true,placeholder:'What will happen at this event?'},
+   {key:'status',label:'Visibility',type:'select',options:[['DRAFT','Draft — only admins can see it'],['PUBLISHED','Published — visible in the user app'],['CANCELLED','Cancelled']]}
+  ],
+  columns:[['title','Event name'],['start_at','Date & time'],['venue','Venue'],['status','Visibility']]
+ },
+ songs:{
+  label:'Songs & media',category:'Faith & media',icon:'♫',
+  description:'Store song lyrics and add audio or video links for your church members.',
+  help:'Add the song title, language and any media links you want to share.',
+  churchRequired:false,
+  fields:[
+   {key:'title',label:'Song title',required:true,placeholder:'Enter the song name'},
+   {key:'language',label:'Language',type:'select',options:[['Telugu','Telugu'],['English','English'],['Hindi','Hindi'],['Tamil','Tamil'],['Kannada','Kannada'],['Malayalam','Malayalam'],['Other','Other']]},
+   {key:'lyrics',label:'Song lyrics',type:'textarea',wide:true,placeholder:'Paste the lyrics here (optional).'},
+   {key:'audio_url',label:'Audio link',type:'url',placeholder:'https://…',help:'Paste a link to the song audio, if available.'},
+   {key:'video_url',label:'Video link',type:'url',placeholder:'https://…',help:'Paste a YouTube or other video link, if available.'},
+   {key:'status',label:'Visibility',type:'select',options:[['DRAFT','Draft — only admins can see it'],['PUBLISHED','Published — visible in the user app']]}
+  ],
+  columns:[['title','Song title'],['language','Language'],['status','Visibility']]
+ },
+ quotes:{
+  label:'Quotes & encouragement',category:'Faith & media',icon:'❝',
+  description:'Save Bible-based encouragement, inspirational messages and short quotes.',
+  help:'Add the quote first. Author and language are optional.',
+  churchRequired:false,
+  fields:[
+   {key:'quote_text',label:'Quote or message',type:'textarea',required:true,wide:true,placeholder:'Write or paste the quote here.'},
+   {key:'author',label:'Author or source',placeholder:'e.g. Bible verse or speaker'},
+   {key:'language',label:'Language',type:'select',options:[['Telugu','Telugu'],['English','English'],['Hindi','Hindi'],['Tamil','Tamil'],['Kannada','Kannada'],['Malayalam','Malayalam'],['Other','Other']]},
+   {key:'status',label:'Visibility',type:'select',options:[['DRAFT','Draft — only admins can see it'],['PUBLISHED','Published — visible in the user app']]}
+  ],
+  columns:[['quote_text','Quote'],['author','Author / source'],['status','Visibility']]
+ },
+ verses:{
+  label:'Daily Bible verses',category:'Faith & media',icon:'✝',
+  description:'Prepare a daily Bible verse with its reference and message for members.',
+  help:'Enter the date, Bible reference and verse text. The language can be selected below.',
+  churchRequired:false,
+  fields:[
+   {key:'verse_date',label:'Display date',type:'date',required:true},
+   {key:'reference',label:'Bible reference',required:true,placeholder:'e.g. John 3:16'},
+   {key:'text',label:'Verse text',type:'textarea',required:true,wide:true,placeholder:'Enter the verse text.'},
+   {key:'language',label:'Language',type:'select',options:[['Telugu','Telugu'],['English','English'],['Hindi','Hindi'],['Tamil','Tamil'],['Kannada','Kannada'],['Malayalam','Malayalam'],['Other','Other']]},
+   {key:'status',label:'Visibility',type:'select',options:[['DRAFT','Draft — only admins can see it'],['PUBLISHED','Published — visible in the user app']]}
+  ],
+  columns:[['verse_date','Display date'],['reference','Bible reference'],['text','Verse text'],['status','Visibility']]
+ },
+ quizzes:{
+  label:'Quizzes & exams',category:'Member activities',icon:'☑',
+  description:'Create Bible quizzes, knowledge tests and other learning activities.',
+  help:'Add a title and instructions. Quiz questions and answer settings can be managed separately when that feature is available.',
+  churchRequired:false,
+  fields:[
+   {key:'title',label:'Quiz or exam name',required:true,placeholder:'e.g. Gospel of John Quiz'},
+   {key:'starts_at',label:'Start date and time',type:'datetime-local'},
+   {key:'ends_at',label:'End date and time',type:'datetime-local'},
+   {key:'description',label:'Instructions or description',type:'textarea',wide:true,placeholder:'Explain who can participate and what they need to do.'},
+   {key:'status',label:'Status',type:'select',options:[['DRAFT','Draft'],['PUBLISHED','Published'],['CLOSED','Closed']]}
+  ],
+  columns:[['title','Quiz / exam'],['starts_at','Starts'],['ends_at','Ends'],['status','Status']]
+ },
+ finance:{
+  label:'Finance records',category:'Church operations',icon:'₹',
+  description:'Record money received and expenses for the selected church.',
+  help:'Enter the amount in rupees. The platform converts it to paise when saving.',
+  churchRequired:true,
+  fields:[
+   {key:'entry_type',label:'Transaction type',type:'select',required:true,options:[['INCOME','Income — money received'],['EXPENSE','Expense — money spent']]},
+   {key:'category',label:'Category',required:true,placeholder:'e.g. Offerings, Rent, Welfare'},
+   {key:'amount_rupees',label:'Amount (₹)',type:'number',required:true,min:'0',step:'0.01',placeholder:'e.g. 1500.00'},
+   {key:'entry_date',label:'Transaction date',type:'date',required:true},
+   {key:'currency',label:'Currency',type:'select',options:[['INR','Indian Rupee (₹)']],defaultValue:'INR'},
+   {key:'description',label:'Notes',type:'textarea',wide:true,placeholder:'Add a short explanation (optional).'}
+  ],
+  columns:[['entry_type','Type'],['category','Category'],['amount_minor','Amount'],['entry_date','Date']]
+ },
+ notifications:{
+  label:'Notification requests',category:'Member activities',icon:'✉',
+  description:'Prepare a message request for members or administrators. A Main Admin approval is required before it can be sent.',
+  help:'This saves a notification request. It does not send a push notification immediately.',
+  churchRequired:false,
+  fields:[
+   {key:'title',label:'Notification title',required:true,placeholder:'e.g. Sunday service reminder'},
+   {key:'audience',label:'Who is this message for?',type:'select',required:true,options:[['CHURCH','Members of this church'],['ALL_MEMBERS','All members'],['ADMINS','Administrators']]},
+   {key:'message',label:'Message',type:'textarea',required:true,wide:true,placeholder:'Write the message you want reviewed.'}
+  ],
+  columns:[['title','Title'],['audience','Audience'],['status','Approval status']]
+ }
 };
-let current='members',churches=[],me=null,permissions=[],editingRecord=null;
-async function loadChurches(){const d=await api('/api/churches');churches=d.churches;const sel=$('churchFilter');sel.replaceChildren();if(me?.role==='MAIN_ADMIN'){const all=document.createElement('option');all.value='*';all.textContent='All churches';sel.append(all)}for(const c of churches){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;sel.append(o)}if(churches.length)sel.value=churches[0].id;}
-function inputFor(f){const [key,label,type,opts]=f;const wrap=document.createElement('label');wrap.textContent=label;let el;if(type==='church'){el=document.createElement('select');el.innerHTML='<option value="">Select church</option>';for(const c of churches){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;el.append(o)}}else if(type==='textarea'){el=document.createElement('textarea')}else if(type==='select'){el=document.createElement('select');for(const v of opts.split('|')){const o=document.createElement('option');o.value=v;o.textContent=v;el.append(o)}}else{el=document.createElement('input');el.type=type||'text'}el.name=key;if(key==='currency')el.value='INR';if(type==='church'&&$('churchFilter').value&&$('churchFilter').value!=='*')el.value=$('churchFilter').value;if(key==='status'&&type!=='select')el.value='ACTIVE';wrap.append(el);return wrap}
-function renderNav(){const box=$('modules');box.replaceChildren();$('navlinks').replaceChildren();for(const [key,d] of Object.entries(defs)){const b=document.createElement('button');b.textContent=d.label;b.className=key===current?'active':'';b.addEventListener('click',()=>selectModule(key));box.append(b);const a=document.createElement('a');a.href='#';a.textContent=d.label;a.addEventListener('click',e=>{e.preventDefault();selectModule(key)});$('navlinks').append(a)}}
-async function selectModule(key){resetEdit();current=key;if(me?.role!=='MAIN_ADMIN'){const allowed=permissions.filter(p=>p.module_key===key&&p.can_view);if(!allowed.length){$('notice').textContent='Access denied. You do not have permission for this module.';const request=document.createElement('button');request.textContent='Request access';request.className='primary';request.onclick=async()=>{const churchId=$('churchFilter').value;if(!churchId){$('notice').textContent='Select a church first.';return}const reason=prompt('Why do you need access to '+key+'?')||'';try{await api('/api/access-requests',{method:'POST',body:JSON.stringify({church_id:churchId,module_key:key,reason})});$('notice').textContent='Access request submitted to Main Admin.'}catch(e){$('notice').textContent=e.message}};$('notice').append(' ',request);$('entry').replaceChildren();$('save').hidden=true;return}const ids=allowed.map(p=>p.church_id);const sel=$('churchFilter');sel.replaceChildren();for(const ch of churches.filter(x=>ids.includes(x.id))){const o=document.createElement('option');o.value=ch.id;o.textContent=ch.name;sel.append(o)}if(sel.options.length)sel.value=sel.options[0].value}renderNav();const d=defs[key];$('moduleTitle').textContent='Add '+d.label;$('entry').replaceChildren();for(const f of d.fields)$('entry').append(inputFor(f));const perm=permissions.find(p=>p.module_key===key);$('save').hidden=me?.role!=='MAIN_ADMIN'&&(!perm||!perm.can_create);$('notice').textContent=d.label+' · Add a record below and review saved records in the table.';await loadRows()}
-async function loadRows(){try{const church=$('churchFilter').value;const suffix=me?.role==='MAIN_ADMIN'?(church&&church!=='*'?'?church_id='+encodeURIComponent(church):''):'?church_id='+encodeURIComponent(church);const d=await api('/api/modules/'+current+suffix);const rows=d.items||[];const columns=defs[current].fields.map(f=>f[0]);$('thead').innerHTML='<tr>'+columns.map(k=>'<th>'+k.replaceAll('_',' ')+'</th>').join('')+'<th>Actions</th></tr>';$('tbody').replaceChildren();if(!rows.length){$('tbody').innerHTML='<tr><td colspan="'+(columns.length+1)+'">No records yet.</td></tr>';return}for(const r of rows){const tr=document.createElement('tr');for(const k of columns){const td=document.createElement('td');let val=r[k];if(k.endsWith('_id')&&val&&churches.some(c=>c.id===val))val=churches.find(c=>c.id===val).name;td.textContent=val??'—';tr.append(td)}const action=document.createElement('td');if(me.role==='MAIN_ADMIN'||permissions.some(p=>p.module_key===current&&p.church_id===r.church_id&&p.can_edit)){const b=document.createElement('button');b.className='primary';b.textContent='Edit';b.onclick=()=>editRecord(r);action.append(b)}else action.textContent='View only';tr.append(action);$('tbody').append(tr)}}catch(e){$('notice').textContent=e.message}}
-function editRecord(r){editingRecord=r.id;$('moduleTitle').textContent='Edit '+defs[current].label;for(const el of $('entry').elements){if(el.name&&r[el.name]!==undefined)el.value=r[el.name]??''}if($('entry').elements.church_id)$('entry').elements.church_id.disabled=true;$('save').textContent='Update record';$('save').hidden=false;$('cancelEdit').hidden=false;$('entry').scrollIntoView({behavior:'smooth',block:'center'})}
-function resetEdit(){editingRecord=null;$('entry').reset();if($('entry').elements.church_id)$('entry').elements.church_id.disabled=false;$('moduleTitle').textContent='Add '+defs[current].label;$('save').textContent='Save record';$('cancelEdit').hidden=true}
-$('cancelEdit').onclick=resetEdit;
-$('save').addEventListener('click',async()=>{const data=Object.fromEntries(new FormData($('entry')));if(!data.church_id&&$('churchFilter').value&&$('churchFilter').value!=='*')data.church_id=$('churchFilter').value;for(const k of ['can_view','can_create','can_edit','can_delete','amount_minor'])if(data[k]!==undefined&&data[k]!=='')data[k]=Number(data[k]);try{await api(editingRecord?'/api/modules/'+current+'/'+editingRecord:'/api/modules/'+current,{method:editingRecord?'PATCH':'POST',body:JSON.stringify(data)});$('notice').textContent=editingRecord?'Record updated.':'Record saved.';resetEdit();await loadRows()}catch(e){$('notice').textContent=e.message}});
-$('out').addEventListener('click',async()=>{try{await api('/api/logout',{method:'POST'})}catch{}sessionStorage.removeItem('cmp_session');location.href='index.html'});
-(async()=>{try{me=(await api('/api/me')).user;permissions=(await api('/api/me')).permissions||[];await loadChurches();if(me.role==='MAIN_ADMIN')$('churchFilter').value='*';else{const allowed=[...new Set(permissions.filter(p=>p.can_view||p.can_create).map(p=>p.church_id))];churches=churches.filter(ch=>allowed.includes(ch.id));const sel=$('churchFilter');sel.replaceChildren();for(const ch of churches){const o=document.createElement('option');o.value=ch.id;o.textContent=ch.name;sel.append(o)}if(churches.length)sel.value=churches[0].id}renderNav();await selectModule(current)}catch(e){$('notice').textContent=e.message}})();$('churchFilter').addEventListener('change',()=>loadRows());
-</script></body></html>
+
+const categories=[
+ {label:'Church life',description:'Plan gatherings and organise groups.',keys:['events','groups']},
+ {label:'Faith & media',description:'Prepare content to encourage and teach members.',keys:['songs','quotes','verses']},
+ {label:'Member activities',description:'Create quizzes and prepare member announcements.',keys:['quizzes','notifications']},
+ {label:'Church operations',description:'Keep a simple record of church finances.',keys:['finance']}
+];
+
+let me=null,permissions=[],churches=[],current=null,editingRecord=null,allRows=[];
+
+function message(text,type='info'){
+ const box=$('notice');box.textContent=text;box.className='message'+(type==='error'?' error-message':type==='success'?' success-message':'');
+}
+function formMessage(text,type='info'){
+ const box=$('formMessage');box.textContent=text;box.className='form-message'+(type==='error'?' error-message':type==='success'?' success-message':'');
+}
+function activeChurchId(){return $('churchFilter').value;}
+function permissionFor(key,churchId=activeChurchId()){
+ if(me?.role==='MAIN_ADMIN')return {can_view:true,can_create:true,can_edit:true};
+ return permissions.find(p=>p.module_key===key&&p.church_id===churchId)||{};
+}
+function canSeeModule(key){
+ if(me?.role==='MAIN_ADMIN')return true;
+ return permissions.some(p=>p.module_key===key&&(p.can_view||p.can_create));
+}
+function canCreateCurrent(){
+ if(me?.role==='MAIN_ADMIN')return true;
+ return !!permissionFor(current).can_create;
+}
+function setOptions(select,items,placeholder){
+ select.replaceChildren();
+ if(placeholder){const o=document.createElement('option');o.value='';o.textContent=placeholder;select.append(o);}
+ for(const item of items){const o=document.createElement('option');o.value=item.value;o.textContent=item.label;select.append(o);}
+}
+async function loadChurches(){
+ const d=await api('/api/churches');
+ const all=d.churches||[];
+ if(me.role==='MAIN_ADMIN')churches=all;
+ else{
+  const ids=new Set(permissions.filter(p=>p.can_view||p.can_create).map(p=>p.church_id));
+  churches=all.filter(c=>ids.has(c.id));
+ }
+ const select=$('churchFilter');
+ select.replaceChildren();
+ if(me.role==='MAIN_ADMIN'){
+  const allOption=document.createElement('option');allOption.value='*';allOption.textContent='All churches';select.append(allOption);
+ }
+ for(const c of churches){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;select.append(o);}
+ if(me.role==='MAIN_ADMIN')select.value='*';
+ else if(churches.length)select.value=churches[0].id;
+ if(!churches.length){select.innerHTML='<option value="">No assigned churches</option>';select.disabled=true;}
+}
+function renderCatalog(){
+ const holder=$('modules');holder.replaceChildren();
+ const query=$('moduleSearch').value.trim().toLowerCase();
+ let visible=0;
+ for(const category of categories){
+  const available=category.keys.map(key=>[key,defs[key]]).filter(([key,d])=>canSeeModule(key)&&(!query||[d.label,d.description,category.label].join(' ').toLowerCase().includes(query)));
+  if(!available.length)continue;
+  const section=document.createElement('section');section.className='module-category';
+  const heading=document.createElement('div');heading.className='module-category-heading';
+  const title=document.createElement('h3');title.textContent=category.label;
+  const desc=document.createElement('p');desc.textContent=category.description;
+  heading.append(title,desc);section.append(heading);
+  const grid=document.createElement('div');grid.className='module-card-grid';
+  for(const [key,d] of available){
+   visible++;
+   const button=document.createElement('button');button.type='button';button.className='module-option'+(current===key?' active':'');
+   const icon=document.createElement('span');icon.className='module-option-icon';icon.textContent=d.icon;
+   const copy=document.createElement('span');copy.className='module-option-copy';
+   const name=document.createElement('strong');name.textContent=d.label;
+   const detail=document.createElement('small');detail.textContent=d.description;
+   copy.append(name,detail);
+   const action=document.createElement('span');action.className='module-option-action';action.textContent=current===key?'Open now':'Open section →';
+   button.append(icon,copy,action);button.addEventListener('click',()=>openModule(key));grid.append(button);
+  }
+  section.append(grid);holder.append(section);
+ }
+ $('moduleCount').textContent=visible+' available '+(visible===1?'section':'sections');
+ $('noModules').hidden=visible!==0;
+}
+function addField(field){
+ const label=document.createElement('label');label.className=field.wide?'field-wide':'';
+ const caption=document.createElement('span');caption.className='module-field-label';caption.textContent=field.label+(field.required?' *':'');
+ label.append(caption);
+ let input;
+ if(field.key==='church_id'){
+  if(activeChurchId()&&activeChurchId()!=='*'){
+   input=document.createElement('input');input.type='hidden';input.name='church_id';input.value=activeChurchId();
+   const note=document.createElement('div');note.className='module-scope-inline';note.textContent='Saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'selected church');label.append(note,input);return label;
+  }
+  input=document.createElement('select');input.name='church_id';
+  const opt=document.createElement('option');opt.value='';opt.textContent=field.required?'Choose a church':'Shared across all churches';input.append(opt);
+  for(const c of churches){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;input.append(o);}
+ }else if(field.type==='select'){
+  input=document.createElement('select');input.name=field.key;
+  for(const [value,text] of field.options||[]){const o=document.createElement('option');o.value=value;o.textContent=text;input.append(o);}
+ }else if(field.type==='textarea'){
+  input=document.createElement('textarea');input.name=field.key;input.rows=4;
+ }else{
+  input=document.createElement('input');input.name=field.key;input.type=field.type||'text';
+ }
+ if(field.required)input.required=true;
+ if(field.placeholder)input.placeholder=field.placeholder;
+ if(field.min!==undefined)input.min=field.min;
+ if(field.step!==undefined)input.step=field.step;
+ if(field.defaultValue!==undefined)input.value=field.defaultValue;
+ if(field.key==='status'&&!field.defaultValue)input.value=(field.options||[])[0]?.[0]||'';
+ label.append(input);
+ if(field.help){const help=document.createElement('small');help.className='field-help';help.textContent=field.help;label.append(help);}
+ return label;
+}
+function renderForm(){
+ const def=defs[current];$('entry').replaceChildren();
+ for(const f of def.fields)$('entry').append(addField(f));
+ $('formHeading').textContent=editingRecord?'Edit '+def.label:'Add '+def.label;
+ $('formHelp').textContent=editingRecord?'Update the details and save your changes.':def.help;
+ $('formMode').textContent=editingRecord?'EDIT':'NEW';
+ $('save').hidden=!canCreateCurrent()||!!(editingRecord&&!permissionFor(current,editingRecord.church_id).can_edit&&me.role!=='MAIN_ADMIN');
+ $('save').textContent=editingRecord?'Save changes':'Save '+def.label;
+ $('cancelEdit').hidden=!editingRecord;
+ $('scopeNote').textContent=(activeChurchId()==='*'?'All churches are selected. Choose a church in the form when this record belongs to one church.':'New records will be saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'the selected church')+'.');
+ formMessage('');
+ if(editingRecord){
+  for(const field of def.fields){
+   if(field.key==='church_id'||editingRecord[field.key]===undefined)continue;
+   const element=$('entry').elements[field.key];if(!element)continue;
+   if(field.key==='amount_rupees')element.value=(Number(editingRecord.amount_minor||0)/100).toFixed(2);
+   else element.value=editingRecord[field.key]??'';
+  }
+  const churchInput=$('entry').elements.church_id;if(churchInput)churchInput.value=editingRecord.church_id||'';
+ }
+}
+function openModule(key){
+ current=key;editingRecord=null;
+ $('moduleWorkspace').hidden=false;
+ const def=defs[key];$('moduleIcon').textContent=def.icon;$('moduleTitle').textContent=def.label;$('moduleDescription').textContent=def.description;
+ renderCatalog();renderForm();loadRows().catch(e=>message(e.message,'error'));
+ $('moduleWorkspace').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function backToSections(){
+ current=null;editingRecord=null;$('moduleWorkspace').hidden=true;renderCatalog();
+}
+function resetEdit(){editingRecord=null;renderForm();}
+function humanValue(key,value,row){
+ if(value===null||value===undefined||value==='')return '—';
+ if(key==='church_id')return churches.find(c=>c.id===value)?.name||'—';
+ if(key==='amount_minor')return '₹'+(Number(value)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+ if(key==='entry_type')return value==='INCOME'?'Income':'Expense';
+ if(key==='is_active')return String(value)==='1'||value===true?'Active':'Inactive';
+ if(key==='status')return String(value).replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+ if(['start_at','end_at','starts_at','ends_at'].includes(key)){
+  const d=new Date(value);return isNaN(d)?String(value):d.toLocaleString();
+ }
+ if(key==='verse_date'||key==='entry_date')return String(value).slice(0,10);
+ return String(value);
+}
+function appendCell(row,value){
+ const td=document.createElement('td');td.textContent=value;
+ if(String(value).length>75){td.textContent=String(value).slice(0,72)+'…';td.title=String(value);}
+ row.append(td);
+}
+async function loadRows(){
+ if(!current)return;
+ const def=defs[current],church=activeChurchId(),query=(me.role==='MAIN_ADMIN'&&church==='*')?'':'?church_id='+encodeURIComponent(church);
+ $('recordCount').textContent='Loading records…';
+ if(me.role!=='MAIN_ADMIN'&&!permissionFor(current,church).can_view){
+  $('recordCount').textContent='Saved records are not available for this role.';
+  $('thead').replaceChildren();$('tbody').innerHTML='<tr><td>This account can add records but does not have permission to view saved records.</td></tr>';return;
+ }
+ const d=await api('/api/modules/'+current+query);allRows=d.items||[];
+ const cols=def.columns.slice();
+ if(me.role==='MAIN_ADMIN'&&church==='*')cols.unshift(['church_id','Church']);
+ const hr=document.createElement('tr');for(const [key,label] of cols){const th=document.createElement('th');th.textContent=label;hr.append(th);}
+ const actionHeader=document.createElement('th');actionHeader.textContent='Action';hr.append(actionHeader);$('thead').replaceChildren(hr);
+ const body=$('tbody');body.replaceChildren();
+ $('recordCount').textContent=allRows.length+' '+(allRows.length===1?'record':'records');
+ if(!allRows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=cols.length+1;td.textContent='No records here yet. Add the first one using the form.';tr.append(td);body.append(tr);return;}
+ for(const item of allRows){
+  const tr=document.createElement('tr');
+  for(const [key] of cols)appendCell(tr,humanValue(key,item[key],item));
+  const action=document.createElement('td');
+  const canEdit=me.role==='MAIN_ADMIN'||!!permissionFor(current,item.church_id).can_edit;
+  if(canEdit){const b=document.createElement('button');b.type='button';b.className='secondary module-edit';b.textContent='Edit';b.addEventListener('click',()=>editRecord(item));action.append(b);}
+  else action.textContent='View only';
+  tr.append(action);body.append(tr);
+ }
+}
+function editRecord(item){
+ editingRecord=item;renderForm();
+ $('formHeading').textContent='Edit '+defs[current].label;
+ $('entry').scrollIntoView({behavior:'smooth',block:'center'});
+}
+async function saveRecord(){
+ const form=$('entry');
+ if(!form.reportValidity())return;
+ const data=Object.fromEntries(new FormData(form));
+ if(editingRecord?.church_id)data.church_id=editingRecord.church_id;
+ if(Object.prototype.hasOwnProperty.call(data,'amount_rupees')){
+  const rupees=Number(data.amount_rupees);
+  if(!Number.isFinite(rupees)||rupees<0){formMessage('Enter a valid amount in rupees.','error');return;}
+  data.amount_minor=Math.round(rupees*100);delete data.amount_rupees;
+ }
+ if(data.amount_minor!==undefined)data.amount_minor=Number(data.amount_minor);
+ const button=$('save');button.disabled=true;button.textContent='Saving…';
+ try{
+  const url=editingRecord?'/api/modules/'+current+'/'+editingRecord.id:'/api/modules/'+current;
+  await api(url,{method:editingRecord?'PATCH':'POST',body:JSON.stringify(data)});
+  formMessage(editingRecord?'Changes saved successfully.':'Record saved successfully.','success');
+  editingRecord=null;renderForm();await loadRows();
+  message('Your '+defs[current].label.toLowerCase()+' record has been saved.','success');
+ }catch(e){formMessage(e.message,'error');}
+ finally{button.disabled=false;button.textContent=editingRecord?'Save changes':'Save '+defs[current].label;}
+}
+async function init(){
+ const meData=await api('/api/me');me=meData.user;permissions=meData.permissions||[];
+ await loadChurches();renderCatalog();
+ if(!$('modules').children.length)message('No content tools are assigned to this account yet.');
+}
+$('moduleSearch').addEventListener('input',renderCatalog);
+$('churchFilter').addEventListener('change',()=>{
+ renderCatalog();
+ if(current&&!canSeeModule(current)){backToSections();message('Choose a section available for this church.');}
+ else if(current){editingRecord=null;renderForm();loadRows().catch(e=>message(e.message,'error'));}
+});
+$('backToSections').addEventListener('click',backToSections);
+$('cancelEdit').addEventListener('click',resetEdit);
+$('save').addEventListener('click',saveRecord);
+$('refreshRows').addEventListener('click',()=>loadRows().catch(e=>message(e.message,'error')));
+$('out').addEventListener('click',async()=>{try{await api('/api/logout',{method:'POST'});}catch{}sessionStorage.removeItem('cmp_session');location.href='index.html';});
+init().catch(e=>message(e.message,'error'));
+</script>
+</body>
+</html>
