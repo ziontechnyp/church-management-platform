@@ -122,7 +122,56 @@ if(memberIdRoute&&req.method==="PATCH"){
  await env.DB.prepare("UPDATE members SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(b.status,old.id).run();await audit(env,u,b.status==="ACTIVE"?"ACTIVATE":"DEACTIVATE","member",old.id,{before:old.status,after:b.status},ip);return out({ok:true},200,h)
 }
 if(p==="/api/me"&&req.method==="GET"){let perms=await env.DB.prepare("SELECT church_id,module_key,can_view,can_create,can_edit,can_delete FROM admin_assignments WHERE user_id=?").bind(u.id).all();return out({user:u,permissions:perms.results},200,h)}
-if(p==="/api/admins"&&req.method==="GET"){if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);let rows=await env.DB.prepare("SELECT u.id,u.name,u.email,u.is_active,a.created_at FROM users u JOIN admin_accounts a ON a.user_id=u.id WHERE a.role='SMALL_ADMIN' ORDER BY u.name").all();return out({admins:rows.results},200,h)}
+if(p==="/api/admins"&&req.method==="GET"){if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);let rows=await env.DB.prepare("SELECT u.id,u.name,u.email,u.is_active,a.member_id,a.created_at FROM users u JOIN admin_accounts a ON a.user_id=u.id WHERE a.role='SMALL_ADMIN' ORDER BY u.name").all();return out({admins:rows.results},200,h)}
+if(p==="/api/admins/from-member"&&req.method==="POST"){
+ if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
+ const b=await req.json(),memberId=clean(b.member_id,64),password=String(b.password||"");
+ if(!memberId)return out({error:"Choose a member from the Members directory"},400,h);
+ let member=null;
+ try{
+  if(sheetsEnabled(env)){const d=await sheetsCall(env,"get",{table:"Members",id:memberId});member=d.item||null}
+  else member=await env.DB.prepare("SELECT id,church_id,member_code,name,email,status FROM members WHERE id=?").bind(memberId).first();
+ }catch(err){return out({error:err.message||"Could not read the member profile"},503,h)}
+ if(!member)return out({error:"Member was not found. Refresh the Members directory and try again."},404,h);
+ if(String(member.status||"ACTIVE").toUpperCase()!=="ACTIVE")return out({error:"Only active members can be assigned admin access"},400,h);
+ const name=clean(member.name,100),email=clean(member.email,190).toLowerCase();
+ if(name.length<2||!/^\S+@\S+\.\S+$/.test(email))return out({error:"This member needs a valid email address. Update the member record first."},400,h);
+ const assignments=Array.isArray(b.assignments)?b.assignments:[];
+ const validModules=new Set(["dashboard","members","groups","attendance","events","songs","quotes","verses","quizzes","tests","finance","reports","notifications","settings"]),seen=new Set();
+ if(!assignments.length||assignments.length>100)return out({error:"Choose a role and a valid church scope"},400,h);
+ for(const a of assignments){
+  if(!a.church_id||!validModules.has(a.module_key))return out({error:"The selected role contains an invalid church or module"},400,h);
+  const key=a.church_id+"|"+a.module_key;if(seen.has(key))return out({error:"The selected role contains a duplicate permission"},400,h);seen.add(key);
+  const ch=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1").bind(a.church_id).first();if(!ch)return out({error:"A selected church is no longer active"},400,h);
+ }
+ const existing=await env.DB.prepare("SELECT u.id,u.is_active,COALESCE(a.role,u.role) role,a.member_id linked_member_id FROM users u LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE u.email=?").bind(email).first();
+ if(existing&&existing.role!=="SMALL_ADMIN")return out({error:"A Main Admin login already uses this member's email address. Update the member's email before assigning admin access."},409,h);
+ if(existing&&existing.is_active===0)return out({error:"This admin sign-in is inactive. Activate it in the administrator list before changing its access."},409,h);
+ if(existing&&existing.linked_member_id&&existing.linked_member_id!==memberId)return out({error:"This email is already connected to another member profile."},409,h);
+ const linked=await env.DB.prepare("SELECT user_id FROM admin_accounts WHERE member_id=?").bind(memberId).first();
+ if(linked&&(!existing||linked.user_id!==existing.id))return out({error:"This member already has an administrator login."},409,h);
+ if(!existing&&password.length<12)return out({error:"Create a sign-in password with at least 12 characters."},400,h);
+ const id=existing?.id||uid();
+ const prior=await env.DB.prepare("SELECT * FROM admin_assignments WHERE user_id=?").bind(id).all();
+ const statements=[];
+ if(!existing){
+  statements.push(env.DB.prepare("INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)").bind(id,name,email,await hash(password)));
+  statements.push(env.DB.prepare("INSERT INTO admin_accounts(user_id,role,member_id,created_by) VALUES(?,'SMALL_ADMIN',?,?)").bind(id,memberId,u.id));
+ }else{
+  statements.push(env.DB.prepare("UPDATE admin_accounts SET member_id=COALESCE(member_id,?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=?").bind(memberId,id));
+ }
+ statements.push(env.DB.prepare("DELETE FROM admin_assignments WHERE user_id=?").bind(id));
+ for(const old of prior.results||[]){
+  statements.push(env.DB.prepare("INSERT INTO permission_history(id,actor_user_id,target_user_id,church_id,module_key,action,before_json,after_json) VALUES(?,?,?,?,?,'REVOKE',?,NULL)").bind(uid(),u.id,id,old.church_id,old.module_key,JSON.stringify(old)));
+ }
+ for(const a of assignments){
+  statements.push(env.DB.prepare("INSERT INTO admin_assignments(id,user_id,church_id,module_key,can_view,can_create,can_edit,can_delete) VALUES(?,?,?,?,?,?,?,?)").bind(uid(),id,a.church_id,a.module_key,a.can_view?1:0,a.can_create?1:0,a.can_edit?1:0,a.can_delete?1:0));
+  statements.push(env.DB.prepare("INSERT INTO permission_history(id,actor_user_id,target_user_id,church_id,module_key,action,after_json) VALUES(?,?,?,?,?,'GRANT',?)").bind(uid(),u.id,id,a.church_id,a.module_key,JSON.stringify(a)));
+ }
+ try{await env.DB.batch(statements)}catch(err){return out({error:"The admin account or permissions could not be saved. Refresh and try again."},409,h)}
+ await audit(env,u,existing?"UPDATE":"CREATE","small_admin",id,{member_id:memberId,email},ip);
+ return out({ok:true,id,member_id:memberId,reused_account:!!existing},existing?200:201,h)
+}
 if(p==="/api/admins"&&req.method==="POST"){if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);let b=await req.json(),name=clean(b.name,100),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||password.length<12)return out({error:"Enter name, valid email and a password of at least 12 characters"},400,h);let id=uid();try{await env.DB.prepare("INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)").bind(id,name,email,await hash(password)).run();await env.DB.prepare("INSERT INTO admin_accounts(user_id,role,created_by) VALUES(?,'SMALL_ADMIN',?)").bind(id,u.id).run()}catch{return out({error:"Email already exists or account could not be created"},409,h)}let assignments=Array.isArray(b.assignments)?b.assignments:[];for(const a of assignments){if(!a.church_id||!a.module_key)continue;await env.DB.prepare("INSERT INTO admin_assignments(id,user_id,church_id,module_key,can_view,can_create,can_edit,can_delete) VALUES(?,?,?,?,?,?,?,?)").bind(uid(),id,a.church_id,a.module_key,a.can_view?1:0,a.can_create?1:0,a.can_edit?1:0,a.can_delete?1:0).run();await env.DB.prepare("INSERT INTO permission_history(id,actor_user_id,target_user_id,church_id,module_key,action,after_json) VALUES(?,?,?,?,?,'GRANT',?)").bind(uid(),u.id,id,a.church_id,a.module_key,JSON.stringify(a)).run()}await audit(env,u,"CREATE","small_admin",id,{email},ip);return out({ok:true,id},201,h)}
 let adminEdit=p.match(/^\/api\/admins\/([0-9a-f-]+)$/i);if(adminEdit&&req.method==="PATCH"){if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);let b=await req.json();if(typeof b.is_active!=="boolean")return out({error:"is_active must be true or false"},400,h);let target=await env.DB.prepare("SELECT user_id FROM admin_accounts WHERE user_id=?").bind(adminEdit[1]).first();if(!target)return out({error:"Small Admin not found"},404,h);await env.DB.prepare("UPDATE users SET is_active=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(b.is_active?1:0,target.user_id).run();if(!b.is_active)await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(target.user_id).run();await audit(env,u,b.is_active?"ACTIVATE":"DEACTIVATE","small_admin",target.user_id,{},ip);return out({ok:true},200,h)}
 if(p==="/api/admins/permissions"&&req.method==="POST"){if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);let b=await req.json();if(!b.user_id||!b.church_id||!b.module_key)return out({error:"Admin, church and module are required"},400,h);let target=await env.DB.prepare("SELECT user_id FROM admin_accounts WHERE user_id=? AND is_active=1").bind(b.user_id).first();if(!target)return out({error:"Active Small Admin not found"},404,h);let church=await env.DB.prepare("SELECT id FROM churches WHERE id=?").bind(b.church_id).first();if(!church)return out({error:"Church not found"},404,h);let prior=await env.DB.prepare("SELECT * FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(b.user_id,b.church_id,b.module_key).first();await env.DB.prepare("INSERT INTO admin_assignments(id,user_id,church_id,module_key,can_view,can_create,can_edit,can_delete) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,church_id,module_key) DO UPDATE SET can_view=excluded.can_view,can_create=excluded.can_create,can_edit=excluded.can_edit,can_delete=excluded.can_delete").bind(uid(),b.user_id,b.church_id,b.module_key,b.can_view?1:0,b.can_create?1:0,b.can_edit?1:0,b.can_delete?1:0).run();await env.DB.prepare("INSERT INTO permission_history(id,actor_user_id,target_user_id,church_id,module_key,action,before_json,after_json) VALUES(?,?,?,?,?,'SET',?,?)").bind(uid(),u.id,b.user_id,b.church_id,b.module_key,prior?JSON.stringify(prior):null,JSON.stringify(b)).run();await audit(env,u,"PERMISSION_CHANGE","admin_assignment",b.user_id,{church_id:b.church_id,module_key:b.module_key},ip);return out({ok:true},200,h)}
