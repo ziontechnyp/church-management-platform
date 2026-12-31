@@ -34,8 +34,13 @@ function doPost(e) {
     const body = JSON.parse(e && e.postData && e.postData.contents || "{}");
     const expected = PropertiesService.getScriptProperties().getProperty("WORKER_SECRET") || "";
     if (!expected || !constantTimeEqual_(String(body.secret || ""), expected)) return json_({ok:false,error:"Unauthorized"});
+    const action = String(body.action || "");
+    if (["create","update","saveAttendance","moveMember"].indexOf(action) !== -1) {
+      lock = LockService.getScriptLock();
+      lock.waitLock(25000);
+    }
     let result;
-    switch (String(body.action || "")) {
+    switch (action) {
       case "list": result = list_(body); break;
       case "get": result = {item:getById_(body.table, body.id)}; break;
       case "create": result = {item:create_(body.table, body.record || {})}; break;
