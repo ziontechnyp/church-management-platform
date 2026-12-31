@@ -1,4 +1,4 @@
-const allowedOrigins=e=>new Set([e.ALLOWED_ORIGIN,...String(e.ALLOWED_ORIGINS||"").split(","),...String(e.USER_APP_ORIGIN||"").split(",")].map(x=>String(x||"").trim()).filter(Boolean));
+const allowedOrigins=e=>new Set([e.ALLOWED_ORIGIN,"https://localhost","capacitor://localhost",...String(e.ALLOWED_ORIGINS||"").split(","),...String(e.USER_APP_ORIGIN||"").split(",")].map(x=>String(x||"").trim()).filter(Boolean));
 const cors=(o,e)=>({"Access-Control-Allow-Origin":allowedOrigins(e).has(o)?o:"null","Access-Control-Allow-Methods":"GET,POST,PUT,PATCH,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization,X-Bootstrap-Token","Access-Control-Max-Age":"86400","Vary":"Origin"});
 const out=(x,s=200,h={})=>new Response(JSON.stringify(x),{status:s,headers:{"Content-Type":"application/json",...h}});
 const clean=(x,n=160)=>typeof x==="string"?x.trim().slice(0,n):"";
@@ -44,21 +44,27 @@ async function fcmAccessToken(env){
  fcmTokenCache={token:data.access_token,expiresAt:now+Number(data.expires_in||3600)};
  return data.access_token;
 }
-async function sendOneFcm(env,token,title,body,link,access){
- const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(env.FCM_PROJECT_ID)+"/messages:send",{method:"POST",headers:{"Authorization":"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({message:{token,data:{title:String(title),body:String(body),link:String(link)}}})});
+async function sendOneFcm(env,token,title,body,link,access,platform="web"){
+ const message={token,data:{title:String(title),body:String(body),link:String(link)}};
+ if(platform==="android"||platform==="ios"){
+  message.notification={title:String(title),body:String(body)};
+  if(platform==="android")message.android={priority:"HIGH",notification:{channel_id:"zion_announcements",sound:"default"}};
+  if(platform==="ios")message.apns={headers:{"apns-priority":"10"},payload:{aps:{sound:"default"}}};
+ }
+ const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(env.FCM_PROJECT_ID)+"/messages:send",{method:"POST",headers:{"Authorization":"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({message})});
  const data=await response.json().catch(()=>({}));
  if(!response.ok){const detail=data?.error?.message||"FCM delivery failed.";const code=JSON.stringify(data?.error||{});return {ok:false,stale:code.includes("UNREGISTERED")||code.includes("registration-token-not-registered"),error:detail};}
  return {ok:true};
 }
 async function dispatchPush(env,notification){
- const query=notification.recipient_scope==="ALL"?"SELECT token,church_id FROM push_subscriptions WHERE is_active=1":"SELECT token,church_id FROM push_subscriptions WHERE is_active=1 AND church_id=?";
+ const query=notification.recipient_scope==="ALL"?"SELECT token,church_id,platform FROM push_subscriptions WHERE is_active=1":"SELECT token,church_id,platform FROM push_subscriptions WHERE is_active=1 AND church_id=?";
  const rows=notification.recipient_scope==="ALL"?await env.DB.prepare(query).all():await env.DB.prepare(query).bind(notification.church_id).all();
  const devices=rows.results||[];
  if(!devices.length)return {status:"NO_SUBSCRIBERS",subscribers:0,sent:0,failed:0};
  const access=await fcmAccessToken(env);let sent=0,failed=0,stale=[];
  for(let start=0;start<devices.length;start+=15){
   const batch=devices.slice(start,start+15);
-  const results=await Promise.all(batch.map(async device=>({device,result:await sendOneFcm(env,device.token,notification.title,notification.message,notificationLink(device.church_id,notification.target_screen,notification.target_item_id),access).catch(error=>({ok:false,error:error.message}))})));
+  const results=await Promise.all(batch.map(async device=>({device,result:await sendOneFcm(env,device.token,notification.title,notification.message,notificationLink(device.church_id,notification.target_screen,notification.target_item_id),access,device.platform||"web").catch(error=>({ok:false,error:error.message}))})));
   for(const item of results){if(item.result.ok)sent++;else{failed++;if(item.result.stale)stale.push(item.device.token);}}
  }
  if(stale.length)await env.DB.batch(stale.map(token=>env.DB.prepare("UPDATE push_subscriptions SET is_active=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token=?").bind(token)));
@@ -83,11 +89,12 @@ if(p==="/api/public/churches"&&req.method==="GET"){
 
 if(p==="/api/public/push-config"&&req.method==="GET")return out(pushClientConfig(env),200,h);
 if(p==="/api/push/register"&&req.method==="POST"){
- const b=await req.json(),churchId=clean(b.church_id,64),pushToken=clean(b.token,4096);
+ const b=await req.json(),churchId=clean(b.church_id,64),pushToken=clean(b.token,4096),platform=clean(b.platform,10).toLowerCase()||"web";
  if(!churchId||pushToken.length<40)return out({error:"Choose a church and provide a valid push registration token."},400,h);
+ if(!["web","android","ios"].includes(platform))return out({error:"Unsupported push platform."},400,h);
  const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1").bind(churchId).first();
  if(!church)return out({error:"The selected church is not active."},404,h);
- await env.DB.prepare("INSERT INTO push_subscriptions(token,church_id) VALUES(?,?) ON CONFLICT(token) DO UPDATE SET church_id=excluded.church_id,is_active=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(pushToken,churchId).run();
+ await env.DB.prepare("INSERT INTO push_subscriptions(token,church_id,platform) VALUES(?,?,?) ON CONFLICT(token) DO UPDATE SET church_id=excluded.church_id,platform=excluded.platform,is_active=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(pushToken,churchId,platform).run();
  return out({ok:true,church_id:churchId},200,h);
 }
 if(p==="/api/push/unregister"&&req.method==="POST"){
