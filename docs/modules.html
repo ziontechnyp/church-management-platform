@@ -339,10 +339,14 @@ function addField(field){
 async function loadFinanceEvents(){
  const select=$('entry').elements.event_id;if(!select)return;
  const selectedChurch=$('entry').elements.church_id?.value||activeChurchId();
- const query=selectedChurch&&selectedChurch!=='*'?'?church_id='+encodeURIComponent(selectedChurch):'';
- const d=await api('/api/finance/events?church_id='+encodeURIComponent(selectedChurch||'*'));
  const keep=select.value;select.replaceChildren();
  const general=document.createElement('option');general.value='';general.textContent='General church record — not linked to an event';select.append(general);
+ if(!selectedChurch||selectedChurch==='*'){
+  select.disabled=true;select.title='Choose one specific church to link this transaction to an event.';
+  const note=document.createElement('option');note.value='';note.textContent='Choose one church first to see its events';select.append(note);return;
+ }
+ select.disabled=false;select.title='';
+ const d=await api('/api/finance/events?church_id='+encodeURIComponent(selectedChurch));
  for(const event of d.items||[]){const o=document.createElement('option');o.value=event.id;o.textContent=(event.title||'Untitled event')+(event.start_at?' — '+new Date(event.start_at).toLocaleDateString():'');select.append(o);}
  if(keep)select.value=keep;
 }
