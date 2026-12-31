@@ -315,7 +315,7 @@ function addField(field){
   }
   const opt=document.createElement('option');opt.value='';opt.textContent=field.required?'Choose a church':'No church selected';input.append(opt);
   for(const c of churches){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;input.append(o);}
-  input.value=activeChurchId()==='*'&&me.role==='MAIN_ADMIN'?'*':activeChurchId();
+  input.value=activeChurchId()==='*'?'':activeChurchId();
  }else if(field.type==='select'){
   input=document.createElement('select');input.name=field.key;
   for(const [value,text] of field.options||[]){const o=document.createElement('option');o.value=value;o.textContent=text;input.append(o);}
