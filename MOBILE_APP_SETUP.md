@@ -43,6 +43,8 @@ Capacitor copies the contents of `docs/user` into the native app. Keep the app's
 
 ## Firebase native push setup
 
+**Use npm/native Firebase configuration for the store app.** The Web App script-tag configuration and VAPID key described in `FCM_SETUP.md` are only for the optional GitHub Pages browser preview; they are not a substitute for Android/iOS Firebase registration.
+
 The browser push code remains for the web preview. Store builds use the native Firebase Messaging plugin from `mobile/native-push.js`, bundled into `docs/user/native-push.bundle.js` during `npm run build`.
 
 1. Create/select one Firebase project for Zion.
