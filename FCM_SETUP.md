@@ -1,3 +1,9 @@
+# Firebase Cloud Messaging Setup
+
+> **This guide is only for the optional GitHub Pages browser preview.** It uses Firebase Web SDK script tags, a VAPID key and a browser service worker. It does not configure push notifications for the Android or iOS store apps.
+>
+> For the native mobile app, follow [MOBILE_APP_SETUP.md](MOBILE_APP_SETUP.md): register Android and iOS apps in Firebase, add `google-services.json` and `GoogleService-Info.plist`, configure APNs, and set the Cloudflare Worker sender credentials. Do not use the Web App config or VAPID key as a replacement for native Firebase platform files.
+
 # Firebase Cloud Messaging setup for Zion
 
 The push-notification code is deployed, but real delivery stays unavailable until a Firebase project and its credentials are added to the Cloudflare Worker. Keep every service-account private key in Cloudflare Secrets only. Never add it to GitHub or share it in chat.
