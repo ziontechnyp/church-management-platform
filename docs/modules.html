@@ -184,9 +184,9 @@ const defs={
    {key:'activity_type',label:'What are you creating?',type:'select',options:[['MCQ','Multiple choice questions (MCQ)'],['TEXT','Written answer questions'],['GAME','Simple game'] ]},
    {key:'description',label:'Instructions for members',type:'textarea',wide:true,placeholder:'Explain how to participate and any rules.'},
    {key:'question_text',label:'Question or game instruction',type:'textarea',required:true,wide:true,placeholder:'Type your question here.'},
-   {key:'answer_options',label:'Answer choices (MCQ only)',type:'textarea',wide:true,placeholder:'Enter one answer choice per line.' ,help:'For MCQ, enter one choice on each line. Leave blank for written-answer activities.'},
-   {key:'correct_answer',label:'Correct answer / expected answer',type:'textarea',wide:true,placeholder:'Enter the correct answer.'},
-   {key:'game_style',label:'Simple game type',type:'select',options:[['TRUE_FALSE','True or False'],['WORD_SCRAMBLE','Word scramble'],['MATCHING','Match the pairs']],help:'Used only when activity type is Simple game.'},
+   {key:'answer_options',label:'Answer choices (one per line)',type:'textarea',wide:true,showWhen:'MCQ',placeholder:'Example:\nA. First answer\nB. Second answer\nC. Third answer\nD. Fourth answer',help:'For MCQ only: type each choice on a new line. Add at least two choices.'},
+   {key:'correct_answer',label:'Correct answer (MCQ) or sample answer (text)',type:'textarea',wide:true,placeholder:'Write the answer used to check responses.',help:'For MCQ, enter the exact correct choice. For written questions, enter a suggested answer.',showWhen:'ANSWER'},
+   {key:'game_style',label:'Choose the game',type:'select',options:[['TRUE_FALSE','True or False'],['WORD_SCRAMBLE','Word scramble'],['MATCHING','Match the pairs']],help:'Choose the simple game members will play.',showWhen:'GAME'},
    {key:'starts_at',label:'Start date and time',type:'datetime-local'},
    {key:'ends_at',label:'End date and time',type:'datetime-local'},
    {key:'status',label:'Activity status',type:'select',options:[['DRAFT','Draft — only admins can see it'],['PUBLISHED','Published — visible in the user app'],['CLOSED','Closed']]}
@@ -304,17 +304,18 @@ function renderCatalog(){
 }
 function addField(field){
  const label=document.createElement('label');label.className=field.wide?'field-wide':'';
+ if(field.showWhen){label.dataset.showWhen=field.showWhen;}
  const caption=document.createElement('span');caption.className='module-field-label';caption.textContent=field.label+(field.required?' *':'');
  label.append(caption);
  let input;
  if(field.key==='church_id'){
-  if(activeChurchId()&&activeChurchId()!=='*'){
-   input=document.createElement('input');input.type='hidden';input.name='church_id';input.value=activeChurchId();
-   const note=document.createElement('div');note.className='module-scope-inline';note.textContent='Saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'selected church');label.append(note,input);return label;
-  }
   input=document.createElement('select');input.name='church_id';
-  const opt=document.createElement('option');opt.value='';opt.textContent=field.required?'Choose a church':'All churches (shared record)';input.append(opt);
+  if(me.role==='MAIN_ADMIN'){
+   const all=document.createElement('option');all.value='*';all.textContent='All churches — create for every church';input.append(all);
+  }
+  const opt=document.createElement('option');opt.value='';opt.textContent=field.required?'Choose a church':'No church selected';input.append(opt);
   for(const c of churches){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;input.append(o);}
+  input.value=activeChurchId()==='*'&&me.role==='MAIN_ADMIN'?'*':activeChurchId();
  }else if(field.type==='select'){
   input=document.createElement('select');input.name=field.key;
   for(const [value,text] of field.options||[]){const o=document.createElement('option');o.value=value;o.textContent=text;input.append(o);}
@@ -333,10 +334,19 @@ function addField(field){
  if(field.help){const help=document.createElement('small');help.className='field-help';help.textContent=field.help;label.append(help);}
  return label;
 }
+function updateQuizFields(){
+ const type=$('entry').elements.activity_type?.value||'MCQ';
+ for(const label of $('entry').querySelectorAll('[data-show-when]')){
+  const rule=label.dataset.showWhen;const show=rule==='ANSWER'?type!=='GAME':rule===type;
+  label.hidden=!show;
+  const control=label.querySelector('input,select,textarea');if(control)control.disabled=!show;
+ }
+}
 function renderForm(){
  const def=defs[current];$('entry').replaceChildren();
  $('entry').append(addField({key:'church_id',label:def.churchRequired?'Church for this record':'Church (optional)',type:'church',required:!!def.churchRequired,help:def.churchRequired?'Choose the church this record belongs to.':'Choose All churches to share this record across every church, or select one church.'}));
  for(const f of def.fields)$('entry').append(addField(f));
+ if(current==='quizzes'){$('entry').elements.activity_type.addEventListener('change',updateQuizFields);updateQuizFields();}
  $('formHeading').textContent=editingRecord?'Edit '+def.label:'Add a record';
  $('formHelp').textContent=editingRecord?'Update the details and save your changes.':def.help;
  $('formMode').textContent=editingRecord?'EDIT':'NEW';
@@ -420,7 +430,9 @@ async function saveRecord(){
  const form=$('entry');
  if(!form.reportValidity())return;
  const data=Object.fromEntries(new FormData(form));
+ const scope=data.church_id;delete data.church_id;
  if(editingRecord?.church_id)data.church_id=editingRecord.church_id;
+ else if(scope&&scope!=='*')data.church_id=scope;
  if(Object.prototype.hasOwnProperty.call(data,'amount_rupees')){
   const rupees=Number(data.amount_rupees);
   if(!Number.isFinite(rupees)||rupees<0){formMessage('Enter a valid amount in rupees.','error');return;}
@@ -435,10 +447,12 @@ async function saveRecord(){
  const button=$('save');button.disabled=true;button.textContent='Saving…';
  try{
   const url=editingRecord?'/api/modules/'+current+'/'+editingRecord.id:'/api/modules/'+current;
-  await api(url,{method:editingRecord?'PATCH':'POST',body:JSON.stringify(data)});
-  formMessage(editingRecord?'Changes saved successfully.':'Record saved successfully.','success');
+  if(!editingRecord&&scope==='*'&&me.role==='MAIN_ADMIN'){
+   for(const church of churches){await api(url,{method:'POST',body:JSON.stringify({...data,church_id:church.id})});}
+  }else{await api(url,{method:editingRecord?'PATCH':'POST',body:JSON.stringify(data)});}
+  formMessage(editingRecord?'Changes saved successfully.':scope==='*'&&me.role==='MAIN_ADMIN'?'Record created for all '+churches.length+' churches.':'Record saved successfully.','success');
   editingRecord=null;renderForm();await loadRows();
-  message('Your '+defs[current].label.toLowerCase()+' record has been saved.','success');
+  message(scope==='*'&&me.role==='MAIN_ADMIN'?'Created '+defs[current].label.toLowerCase()+' records for all churches.':'Your '+defs[current].label.toLowerCase()+' record has been saved.','success');
  }catch(e){formMessage(e.message,'error');}
  finally{button.disabled=false;button.textContent=editingRecord?'Save changes':'Save '+defs[current].label;}
 }
