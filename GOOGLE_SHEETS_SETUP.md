@@ -29,7 +29,7 @@ The function also stores the spreadsheet ID in Script Properties. The project us
 4. Set **Who has access** to **Anyone** (the endpoint is protected by the shared secret in every request).
 5. Deploy and copy the Web App URL ending in /exec.
 
-Do not enable the Cloudflare Sheets-storage feature flag until the existing D1 data has been exported, imported and verified.
+The initial D1-to-Sheets copy has been completed for 26 existing members and 1 existing event. Attendance sessions, attendance records and songs were empty in D1 at migration time. The original D1 data has not been deleted. Keep the Sheets feature flag disabled until the Apps Script bridge is deployed and its read/write tests pass.
 
 ## 4. Cloudflare configuration (after the bridge is deployed)
 
@@ -46,4 +46,4 @@ Members, Attendance_Sessions, Attendance_Records, Songs, Quotes, and Events.
 
 ## Important
 
-This is integration source, not a live connection yet. Existing records remain in Cloudflare D1 until a separate migration step copies them and the Worker is switched to Sheets for the selected modules. Keep D1 intact as the rollback copy until the new storage path has been tested.
+The initial data copy is complete, but this is not yet a live Sheets connection. Apps Script has not been deployed, and Cloudflare has not yet received SHEETS_API_URL or SHEETS_API_SECRET. SHEETS_STORAGE_ENABLED remains OFF. Keep D1 intact as the rollback copy until the bridge works and the Sheets routes pass read/write tests. The separate user-facing PWA is at https://ziontechnyp.github.io/church-management-platform/user/ and uses the same Cloudflare API for published songs, quotes and events.
