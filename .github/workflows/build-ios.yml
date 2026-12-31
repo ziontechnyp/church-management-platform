@@ -1,0 +1,72 @@
+name: Build iOS Simulator App
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-ios.yml"
+      - "ios/**"
+      - "package.json"
+      - "capacitor.config.ts"
+      - "mobile/**"
+      - "docs/user/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ios-simulator
+  cancel-in-progress: true
+
+jobs:
+  ios-simulator:
+    if: ${{ hashFiles('ios/App/App.xcodeproj/project.pbxproj') != '' }}
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install app dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build native app bridge
+        run: npm run build
+
+      - name: Add Firebase iOS configuration when provided
+        env:
+          IOS_GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.IOS_GOOGLE_SERVICE_INFO_PLIST_B64 }}
+        run: |
+          if [ -n "$IOS_GOOGLE_SERVICE_INFO_PLIST_B64" ]; then
+            printf '%s' "$IOS_GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios/App/App/GoogleService-Info.plist
+          else
+            echo "Firebase iOS configuration is not yet set; building the app shell without live push delivery."
+          fi
+
+      - name: Sync iOS native project
+        run: npx cap sync ios
+
+      - name: Build unsigned iOS Simulator app
+        run: |
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ios/build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Upload iOS Simulator build
+        uses: actions/upload-artifact@v4
+        with:
+          name: zion-church-ios-simulator
+          path: ios/build/DerivedData/Build/Products/Debug-iphonesimulator/App.app
+          if-no-files-found: error
+          retention-days: 14
