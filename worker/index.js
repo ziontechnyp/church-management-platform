@@ -83,7 +83,7 @@ async function auth(r,e){let t=(r.headers.get("Authorization")||"").replace(/^Be
 export default {async fetch(req,env){let origin=req.headers.get("Origin")||"",h=cors(origin,env);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:h});if(origin&&!allowedOrigins(env).has(origin))return out({error:"Origin not allowed"},403,h);let url=new URL(req.url),p=url.pathname,ip=req.headers.get("CF-Connecting-IP")||"";try{
 if(p==="/api/health")return out({ok:true},200,h);
 if(p==="/api/public/churches"&&req.method==="GET"){
- let rows=await env.DB.prepare("SELECT id,name,code,city,state,country FROM churches WHERE is_active=1 ORDER BY name COLLATE NOCASE LIMIT 250").all();
+ let rows=await env.DB.prepare("SELECT id,name,code,city,state,country,address_line1,address_line2,postal_code,website,latitude,longitude FROM churches WHERE is_active=1 ORDER BY name COLLATE NOCASE LIMIT 250").all();
  return out({churches:rows.results||[]},200,h);
 }
 
@@ -101,12 +101,21 @@ if(p==="/api/push/unregister"&&req.method==="POST"){
  const b=await req.json(),pushToken=clean(b.token,4096);if(pushToken)await env.DB.prepare("DELETE FROM push_subscriptions WHERE token=?").bind(pushToken).run();return out({ok:true},200,h);
 }
 if(p==="/api/public/content"&&req.method==="GET"){
- const type=clean(url.searchParams.get("type"),20).toLowerCase(),churchId=clean(url.searchParams.get("church_id"),64),q=clean(url.searchParams.get("q"),100),language=clean(url.searchParams.get("language"),30);
- const config={songs:{sheet:"Songs",table:"songs",fields:["id","church_id","title","language","lyrics","audio_url","video_url","status","created_at"],search:"title"},quotes:{sheet:"Quotes",table:null,fields:["id","church_id","quote_text","author","language","status","created_at"],search:"quote_text"},events:{sheet:"Events",table:"events",fields:["id","church_id","title","description","start_at","end_at","venue","status","created_at"],search:"title"}};
- const item=config[type];if(!item)return out({error:"Choose songs, quotes or events"},400,h);
+ const type=clean(url.searchParams.get("type"),24).toLowerCase(),churchId=clean(url.searchParams.get("church_id"),64),q=clean(url.searchParams.get("q"),100),language=clean(url.searchParams.get("language"),30);
+ const config={
+  songs:{sheet:"Songs",table:"songs",fields:["id","church_id","title","language","lyrics","audio_url","video_url","status","created_at"],search:"title"},
+  quotes:{sheet:"Quotes",table:null,fields:["id","church_id","quote_text","author","language","status","created_at"],search:"quote_text"},
+  events:{sheet:"Events",table:"events",fields:["id","church_id","title","description","start_at","end_at","venue","status","created_at"],search:"title"},
+  verses:{table:"daily_verses",fields:["id","church_id","verse_date","reference","text","language","status","created_at"],search:"reference"},
+  quizzes:{table:"quizzes",fields:["id","church_id","title","activity_type","description","question_text","answer_options","game_style","starts_at","ends_at","status","created_at"],search:"title"},
+  groups:{table:"groups_data",fields:["id","church_id","name","description","meeting_day","meeting_time","is_active","created_at"],search:"name"},
+  audiobooks:{table:"media_library",mediaType:"AUDIOBOOK",fields:["id","church_id","title","media_type","description","author","language","cover_image_url","media_url","external_url","duration_seconds","status","created_at"],search:"title"},
+  videos:{table:"media_library",mediaType:"VIDEO",fields:["id","church_id","title","media_type","description","author","language","cover_image_url","media_url","external_url","duration_seconds","status","created_at"],search:"title"}
+ };
+ const item=config[type];if(!item)return out({error:"Choose songs, quotes, events, verses, quizzes, groups, audiobooks or videos."},400,h);
  const limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit"))||50));
  let rows=[];
- if(sheetsEnabled(env)){
+ if(item.sheet&&sheetsEnabled(env)){
   try{
    const filters={status:"PUBLISHED"};if(churchId)filters.church_id=churchId;if(language)filters.language=language;
    const d=await sheetsCall(env,"list",{table:item.sheet,filters,q,sort_by:type==="events"?"start_at":"title",direction:"asc",limit});
@@ -114,15 +123,58 @@ if(p==="/api/public/content"&&req.method==="GET"){
   }catch(err){return out({error:err.message||"Published content is temporarily unavailable"},503,h)}
  }else{
   if(!item.table)return out({items:[],total:0,type,storage:"sheets_pending"},200,h);
-  let sql="SELECT "+item.fields.join(",")+" FROM "+item.table+" WHERE status='PUBLISHED'",args=[];
-  if(churchId){sql+=" AND church_id=?";args.push(churchId)}
-  if(language&&type!=="events"){sql+=" AND language=?";args.push(language)}
+  let sql="SELECT "+item.fields.join(",")+" FROM "+item.table+" WHERE "+(type==="groups"?"is_active=1":"status='PUBLISHED'"),args=[];
+  if(churchId){
+   if(["verses","quizzes","songs","audiobooks","videos"].includes(type)){sql+=" AND (church_id=? OR church_id IS NULL)";args.push(churchId)}
+   else {sql+=" AND church_id=?";args.push(churchId)}
+  }
+  if(item.mediaType){sql+=" AND media_type=?";args.push(item.mediaType)}
+  if(language&&type!=="events"&&type!=="groups"){sql+=" AND language=?";args.push(language)}
   if(q){sql+=" AND "+item.search+" LIKE ?";args.push("%"+q+"%")}
-  sql+=" ORDER BY "+(type==="events"?"start_at":"title")+" ASC LIMIT ?";args.push(limit);
-  const r=await env.DB.prepare(sql).bind(...args).all();rows=r.results||[];
+  if(type==="quizzes"){sql+=" AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>=?)";args.push(new Date().toISOString(),new Date().toISOString())}
+  sql+=" ORDER BY "+(type==="events"?"start_at":type==="verses"?"verse_date":"created_at")+" DESC LIMIT ?";args.push(limit);
+  const result=await env.DB.prepare(sql).bind(...args).all();rows=result.results||[];
  }
- const safe=rows.filter(x=>String(x.status||"").toUpperCase()==="PUBLISHED").map(x=>Object.fromEntries(item.fields.map(k=>[k,x[k]??null])));
+ const safe=rows.filter(x=>type==="groups"?Number(x.is_active)!==0:String(x.status||"").toUpperCase()==="PUBLISHED").map(x=>{
+  const record=Object.fromEntries(item.fields.map(k=>[k,x[k]??null]));
+  if(type==="quizzes")record.answer_options=String(x.answer_options||"").split(/\\r?\\n/).map(v=>v.trim()).filter(Boolean);
+  return record;
+ });
  return out({items:safe,total:safe.length,type},200,h);
+}
+if(p==="/api/public/prayer-requests"&&req.method==="POST"){
+ const b=await req.json(),churchId=clean(b.church_id,64),requestText=clean(b.request_text,1500),displayName=clean(b.display_name,80);
+ if(!churchId||requestText.length<10)return out({error:"Choose a church and enter a prayer request of at least 10 characters."},400,h);
+ const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1").bind(churchId).first();
+ if(!church)return out({error:"The selected church is not active."},404,h);
+ const requesterHash=ip?await th(ip):null;
+ if(requesterHash){
+  const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM prayer_requests WHERE requester_hash=? AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(requesterHash).first();
+  if(Number(recent?.n||0)>=3)return out({error:"For safety, this device can submit up to three prayer requests per hour. Please try again later."},429,h);
+ }
+ const id=uid(),isPrivate=b.is_private===false?0:1;
+ await env.DB.prepare("INSERT INTO prayer_requests(id,church_id,display_name,request_text,is_private,status,requester_hash) VALUES(?,?,?,?,?,'PENDING',?)").bind(id,churchId,displayName||null,requestText,isPrivate,requesterHash).run();
+ return out({ok:true,id,status:"PENDING",message:"Your prayer request was sent privately to the church team."},201,h);
+}
+const quizSubmit=p.match(/^\\/api\\/public\\/quizzes\\/([0-9a-f-]+)\\/submit$/i);
+if(quizSubmit&&req.method==="POST"){
+ const b=await req.json(),answer=clean(b.answer,1200),participantName=clean(b.participant_name,80);
+ if(!answer)return out({error:"Choose or enter an answer before submitting."},400,h);
+ const quiz=await env.DB.prepare("SELECT id,church_id,activity_type,question_text,answer_options,correct_answer,game_style,status,starts_at,ends_at FROM quizzes WHERE id=?").bind(quizSubmit[1]).first();
+ if(!quiz||String(quiz.status).toUpperCase()!=="PUBLISHED")return out({error:"This quiz is not available."},404,h);
+ const now=new Date().toISOString();
+ if(quiz.starts_at&&quiz.starts_at>now)return out({error:"This quiz has not started yet."},409,h);
+ if(quiz.ends_at&&quiz.ends_at<now)return out({error:"This quiz is closed."},410,h);
+ const requesterHash=ip?await th(ip):null;
+ if(requesterHash){
+  const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM quiz_attempts WHERE quiz_id=? AND requester_hash=? AND submitted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(quiz.id,requesterHash).first();
+  if(Number(recent?.n||0)>=20)return out({error:"This device has reached the quiz attempt limit. Try again later."},429,h);
+ }
+ const normalize=value=>clean(String(value||""),1200).toLocaleLowerCase().replace(/^[a-d][.)]\\s*/,"").replace(/\\s+/g," ").trim();
+ const isCorrect=normalize(answer)===normalize(quiz.correct_answer);
+ const id=uid();
+ await env.DB.prepare("INSERT INTO quiz_attempts(id,quiz_id,church_id,participant_name,answer_text,is_correct,requester_hash) VALUES(?,?,?,?,?,?,?)").bind(id,quiz.id,quiz.church_id,participantName||null,answer,isCorrect?1:0,requesterHash).run();
+ return out({ok:true,correct:isCorrect,score:isCorrect?1:0,total:1,feedback:isCorrect?"Correct answer. Well done!":"Not quite. Keep learning and try the next activity."},200,h);
 }
 if(p==="/api/setup"&&req.method==="POST"){if(!env.BOOTSTRAP_TOKEN||req.headers.get("X-Bootstrap-Token")!==env.BOOTSTRAP_TOKEN)return out({error:"Unauthorized"},401,h);let c=await env.DB.prepare("SELECT COUNT(*) n FROM users").first();if(c.n)return out({error:"Setup already completed"},409,h);let b=await req.json(),name=clean(b.name,100),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||password.length<12)return out({error:"Enter a valid name, email and password of at least 12 characters"},400,h);let id=uid();await env.DB.prepare("INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)").bind(id,name,email,await hash(password)).run();await audit(env,{id},"CREATE","user",id,{email},ip);return out({ok:true,message:"Admin created; delete BOOTSTRAP_TOKEN now"},201,h)}
 if(p==="/api/login"&&req.method==="POST"){let b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||""),u=await env.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role,u.password_hash FROM users u LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE u.email=? AND u.is_active=1 AND (a.user_id IS NULL OR a.is_active=1)").bind(email).first();if(!u||!await check(password,u.password_hash))return out({error:"Invalid email or password"},401,h);let t=enc(crypto.getRandomValues(new Uint8Array(32))),ex=new Date(Date.now()+28800000).toISOString();await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(uid(),u.id,await th(t),ex).run();return out({token:t,user:{id:u.id,name:u.name,email:u.email,role:u.role},expiresAt:ex},200,h)}
@@ -219,7 +271,7 @@ if(p==="/api/admins/from-member"&&req.method==="POST"){
  const name=clean(member.name,100),email=clean(member.email,190).toLowerCase();
  if(name.length<2||!/^\S+@\S+\.\S+$/.test(email))return out({error:"This member needs a valid email address. Update the member record first."},400,h);
  const assignments=Array.isArray(b.assignments)?b.assignments:[];
- const validModules=new Set(["dashboard","members","groups","attendance","events","songs","quotes","verses","quizzes","tests","finance","reports","notifications","settings"]),seen=new Set();
+ const validModules=new Set(["dashboard","members","groups","attendance","events","songs","quotes","verses","quizzes","tests","finance","reports","notifications","settings","media","prayer_requests"]),seen=new Set();
  if(!assignments.length||assignments.length>100)return out({error:"Choose a role and a valid church scope"},400,h);
  for(const a of assignments){
   if(!a.church_id||!validModules.has(a.module_key))return out({error:"The selected role contains an invalid church or module"},400,h);
@@ -267,7 +319,7 @@ if(adminPermRoute&&req.method==="PUT"){
  if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
  let target=await env.DB.prepare("SELECT user_id FROM admin_accounts WHERE user_id=?").bind(adminPermRoute[1]).first();if(!target)return out({error:"Small Admin not found"},404,h);
  let b=await req.json(),items=Array.isArray(b.assignments)?b.assignments:[];if(items.length>100)return out({error:"Too many assignments"},400,h);
- const validModules=new Set(["dashboard","members","groups","attendance","events","songs","quotes","verses","quizzes","tests","finance","reports","notifications","settings"]);
+ const validModules=new Set(["dashboard","members","groups","attendance","events","songs","quotes","verses","quizzes","tests","finance","reports","notifications","settings","media","prayer_requests"]);
  for(const a of items){if(!a.church_id||!validModules.has(a.module_key))return out({error:"Each permission needs a valid church and module"},400,h);let ch=await env.DB.prepare("SELECT id FROM churches WHERE id=?").bind(a.church_id).first();if(!ch)return out({error:"A selected church does not exist"},400,h)}
  let old=await env.DB.prepare("SELECT * FROM admin_assignments WHERE user_id=?").bind(target.user_id).all();
  let stmts=[env.DB.prepare("DELETE FROM admin_assignments WHERE user_id=?").bind(target.user_id)];
@@ -435,6 +487,7 @@ if(mm&&moduleDefs[mm[1]]){
   if(mm[1]==="attendance"||mm[1]==="events"||mm[1]==="finance"){cols.push("created_by");vals.push(u.id)}
   if(mm[1]==="notifications"){cols.push("requested_by");vals.push(u.id)}
   if(mm[1]==="transfers"){cols.push("requested_by");vals.push(u.id)}
+  if(mm[1]==="media"){cols.push("created_by");vals.push(u.id)}
   let sql="INSERT INTO "+def.table+"("+cols.join(",")+") VALUES("+cols.map(()=>"?").join(",")+")";
   try{await env.DB.prepare(sql).bind(...vals).run()}catch(err){return out({error:"Could not save this record. Check required fields and linked records."},400,h)}
   await audit(env,u,"CREATE",mm[1],id,{module:mm[1]},ip);
