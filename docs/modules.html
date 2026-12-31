@@ -175,18 +175,23 @@ const defs={
   columns:[['verse_date','Display date'],['reference','Bible reference'],['text','Verse text'],['status','Visibility']]
  },
  quizzes:{
-  label:'Quizzes & exams',category:'Member activities',icon:'☑',
-  description:'Create Bible quizzes, knowledge tests and other learning activities.',
-  help:'Add a title and instructions. Quiz questions and answer settings can be managed separately when that feature is available.',
+  label:'Quizzes, questions & games',category:'Member activities',icon:'☑',
+  description:'Create simple multiple-choice questions, written-answer activities or easy games for members.',
+  help:'Choose an activity type, add its first question and answer details. Save as Draft while preparing it.',
   churchRequired:false,
   fields:[
-   {key:'title',label:'Quiz or exam name',required:true,placeholder:'e.g. Gospel of John Quiz'},
+   {key:'title',label:'Activity name',required:true,placeholder:'e.g. Bible Knowledge Challenge'},
+   {key:'activity_type',label:'What are you creating?',type:'select',options:[['MCQ','Multiple choice questions (MCQ)'],['TEXT','Written answer questions'],['GAME','Simple game'] ]},
+   {key:'description',label:'Instructions for members',type:'textarea',wide:true,placeholder:'Explain how to participate and any rules.'},
+   {key:'question_text',label:'Question or game instruction',type:'textarea',required:true,wide:true,placeholder:'Type your question here.'},
+   {key:'answer_options',label:'Answer choices (MCQ only)',type:'textarea',wide:true,placeholder:'Enter one answer choice per line.' ,help:'For MCQ, enter one choice on each line. Leave blank for written-answer activities.'},
+   {key:'correct_answer',label:'Correct answer / expected answer',type:'textarea',wide:true,placeholder:'Enter the correct answer.'},
+   {key:'game_style',label:'Simple game type',type:'select',options:[['TRUE_FALSE','True or False'],['WORD_SCRAMBLE','Word scramble'],['MATCHING','Match the pairs']],help:'Used only when activity type is Simple game.'},
    {key:'starts_at',label:'Start date and time',type:'datetime-local'},
    {key:'ends_at',label:'End date and time',type:'datetime-local'},
-   {key:'description',label:'Instructions or description',type:'textarea',wide:true,placeholder:'Explain who can participate and what they need to do.'},
-   {key:'status',label:'Status',type:'select',options:[['DRAFT','Draft'],['PUBLISHED','Published'],['CLOSED','Closed']]}
+   {key:'status',label:'Activity status',type:'select',options:[['DRAFT','Draft — only admins can see it'],['PUBLISHED','Published — visible in the user app'],['CLOSED','Closed']]}
   ],
-  columns:[['title','Quiz / exam'],['starts_at','Starts'],['ends_at','Ends'],['status','Status']]
+  columns:[['title','Activity'],['activity_type','Type'],['status','Status']]
  },
  finance:{
   label:'Finance records',category:'Church operations',icon:'₹',
@@ -308,7 +313,7 @@ function addField(field){
    const note=document.createElement('div');note.className='module-scope-inline';note.textContent='Saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'selected church');label.append(note,input);return label;
   }
   input=document.createElement('select');input.name='church_id';
-  const opt=document.createElement('option');opt.value='';opt.textContent=field.required?'Choose a church':'Shared across all churches';input.append(opt);
+  const opt=document.createElement('option');opt.value='';opt.textContent=field.required?'Choose a church':'All churches (shared record)';input.append(opt);
   for(const c of churches){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;input.append(o);}
  }else if(field.type==='select'){
   input=document.createElement('select');input.name=field.key;
@@ -330,7 +335,7 @@ function addField(field){
 }
 function renderForm(){
  const def=defs[current];$('entry').replaceChildren();
- $('entry').append(addField({key:'church_id',label:def.churchRequired?'Church for this record':'Church (optional)',type:'church',required:!!def.churchRequired,help:def.churchRequired?'Choose the church this record belongs to.':'Leave as shared across all churches, or choose one church.'}));
+ $('entry').append(addField({key:'church_id',label:def.churchRequired?'Church for this record':'Church (optional)',type:'church',required:!!def.churchRequired,help:def.churchRequired?'Choose the church this record belongs to.':'Choose All churches to share this record across every church, or select one church.'}));
  for(const f of def.fields)$('entry').append(addField(f));
  $('formHeading').textContent=editingRecord?'Edit '+def.label:'Add a record';
  $('formHelp').textContent=editingRecord?'Update the details and save your changes.':def.help;
@@ -422,6 +427,11 @@ async function saveRecord(){
   data.amount_minor=Math.round(rupees*100);delete data.amount_rupees;
  }
  if(data.amount_minor!==undefined)data.amount_minor=Number(data.amount_minor);
+ if(current==='quizzes'){
+  const activity={activity_type:data.activity_type||'MCQ',question_text:data.question_text||'',answer_options:(data.answer_options||'').split('\\n').map(x=>x.trim()).filter(Boolean),correct_answer:data.correct_answer||'',game_style:data.game_style||''};
+  data.description=JSON.stringify({instructions:data.description||'',activity});
+  delete data.activity_type;delete data.question_text;delete data.answer_options;delete data.correct_answer;delete data.game_style;
+ }
  const button=$('save');button.disabled=true;button.textContent='Saving…';
  try{
   const url=editingRecord?'/api/modules/'+current+'/'+editingRecord.id:'/api/modules/'+current;
