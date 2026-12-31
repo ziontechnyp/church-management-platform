@@ -210,16 +210,18 @@ const defs={
   columns:[['entry_type','Type'],['category','Category'],['amount_minor','Amount'],['entry_date','Date'],['event_title','Related event']]
  },
  notifications:{
-  label:'Notification requests',category:'Member activities',icon:'✉',
-  description:'Prepare a message request for members or administrators. A Main Admin approval is required before it can be sent.',
-  help:'This saves a notification request. It does not send a push notification immediately.',
-  churchRequired:false,
+  label:'Push notifications',category:'Member activities',icon:'✉',
+  description:'Send a real device notification to people who enabled notifications for the selected church. Tapping it opens the screen or content you choose.',
+  help:'Main Admin sends immediately. Small Admin requests are sent to Main Admin for approval before delivery.',
+  churchRequired:true,
   fields:[
-   {key:'title',label:'Notification title',required:true,placeholder:'e.g. Sunday service reminder'},
-   {key:'audience',label:'Who is this message for?',type:'select',required:true,options:[['CHURCH','Members of this church'],['ALL_MEMBERS','All members'],['ADMINS','Administrators']]},
-   {key:'message',label:'Message',type:'textarea',required:true,wide:true,placeholder:'Write the message you want reviewed.'}
+   {key:'title',label:'Notification title',required:true,placeholder:'e.g. Special Prayer Meeting'},
+   {key:'message',label:'Message',type:'textarea',required:true,wide:true,placeholder:'Write a short message for the notification.'},
+   {key:'target_screen',label:'When someone taps the notification, open',type:'select',options:[['home','Church home'],['events','Events'],['songs','Songs'],['quotes','Encouragement']]},
+   {key:'target_item_id',label:'Open a specific published item (optional)',type:'select',options:[['','Open the selected screen']],help:'Choose a published event, song or encouragement item. Leave blank to open the section. Choose one specific church to link an individual item.'}
   ],
-  columns:[['title','Title'],['audience','Audience'],['status','Approval status']]
+  columns:[['title','Notification'],['target_screen','Opens'],['target_item_title','Linked item'],['status','Delivery status'],['sent_count','Devices reached']]
+ }
  }
 };
 
@@ -350,6 +352,34 @@ async function loadFinanceEvents(){
  for(const event of d.items||[]){const o=document.createElement('option');o.value=event.id;o.textContent=(event.title||'Untitled event')+(event.start_at?' — '+new Date(event.start_at).toLocaleDateString():'');select.append(o);}
  if(keep)select.value=keep;
 }
+async function loadNotificationTargets(){
+ if(current!=='notifications')return;
+ const select=$('entry').elements.target_item_id,screen=$('entry').elements.target_screen,church=$('entry').elements.church_id;
+ if(!select||!screen||!church)return;
+ const scope=church.value,kind=screen.value,previous=select.value;
+ select.replaceChildren();
+ const blank=document.createElement('option');blank.value='';blank.textContent='Open the selected screen';select.append(blank);
+ if(kind==='home'){select.disabled=true;return;}
+ if(!scope||scope==='*'){select.disabled=true;const hint=document.createElement('option');hint.value='';hint.textContent='Choose one church to select a specific item';select.append(hint);return;}
+ select.disabled=true;
+ try{
+  const d=await api('/api/public/content?type='+encodeURIComponent(kind)+'&church_id='+encodeURIComponent(scope)+'&limit=100');
+  for(const item of d.items||[]){const o=document.createElement('option');o.value=item.id;o.textContent=item.title||item.reference||item.quote_text||'Untitled item';select.append(o);}
+  if(previous)select.value=previous;
+ }catch(e){formMessage('Could not load published items: '+e.message,'error');}
+ finally{select.disabled=false;}
+}
+async function saveNotificationRecord(data){
+ const button=$('save'),churchId=data.church_id;
+ if(!churchId){formMessage('Choose one church or All churches before sending.','error');return;}
+ button.disabled=true;button.textContent='Sending…';
+ try{
+  const result=await api('/api/notifications/send',{method:'POST',body:JSON.stringify(data)});
+  const detail=result.status==='PENDING'?'Request sent to Main Admin for approval.':result.status==='NO_SUBSCRIBERS'?'No devices have enabled notifications for this selected church yet.':result.status==='SENT'?'Sent to '+result.sent+' device(s).'+(result.failed?' '+result.failed+' device(s) could not be reached.':''):'Delivery status: '+result.status+'.';
+  formMessage(detail,'success');editingRecord=null;renderForm();await loadRows();message(detail,'success');
+ }catch(e){formMessage(e.message,'error');}
+ finally{button.disabled=false;button.textContent='Send notification';}
+}
 function updateQuizFields(){
  const type=$('entry').elements.activity_type?.value||'MCQ';
  for(const label of $('entry').querySelectorAll('[data-show-when]')){
@@ -363,6 +393,7 @@ function renderForm(){
  $('entry').append(addField({key:'church_id',label:def.churchRequired?'Church for this record':'Church (optional)',type:'church',required:!!def.churchRequired,help:def.churchRequired?'Choose the church this record belongs to.':'Choose All churches to share this record across every church, or select one church.'}));
  for(const f of def.fields)$('entry').append(addField(f));
  if(current==='quizzes'){$('entry').elements.activity_type.addEventListener('change',updateQuizFields);updateQuizFields();}
+ if(current==='notifications'){$('entry').elements.target_screen.addEventListener('change',loadNotificationTargets);$('entry').elements.church_id.addEventListener('change',loadNotificationTargets);loadNotificationTargets();}
  if(current==='finance')loadFinanceEvents().catch(e=>formMessage('Could not load events: '+e.message,'error'));
  $('formHeading').textContent=editingRecord?'Edit '+def.label:'Add a record';
  $('formHelp').textContent=editingRecord?'Update the details and save your changes.':def.help;
@@ -447,6 +478,7 @@ async function saveRecord(){
  const form=$('entry');
  if(!form.reportValidity())return;
  const data=Object.fromEntries(new FormData(form));
+ if(current==='notifications'){saveNotificationRecord(data);return;}
  const scope=data.church_id;delete data.church_id;
  if(editingRecord?.church_id)data.church_id=editingRecord.church_id;
  else if(scope&&scope!=='*')data.church_id=scope;
