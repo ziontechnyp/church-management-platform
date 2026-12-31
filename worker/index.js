@@ -137,7 +137,7 @@ if(p==="/api/public/content"&&req.method==="GET"){
  }
  const safe=rows.filter(x=>type==="groups"?Number(x.is_active)!==0:String(x.status||"").toUpperCase()==="PUBLISHED").map(x=>{
   const record=Object.fromEntries(item.fields.map(k=>[k,x[k]??null]));
-  if(type==="quizzes")record.answer_options=String(x.answer_options||"").split(/\\r?\\n/).map(v=>v.trim()).filter(Boolean);
+  if(type==="quizzes")record.answer_options=String(x.answer_options||"").split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
   return record;
  });
  return out({items:safe,total:safe.length,type},200,h);
@@ -156,7 +156,7 @@ if(p==="/api/public/prayer-requests"&&req.method==="POST"){
  await env.DB.prepare("INSERT INTO prayer_requests(id,church_id,display_name,request_text,is_private,status,requester_hash) VALUES(?,?,?,?,?,'PENDING',?)").bind(id,churchId,displayName||null,requestText,isPrivate,requesterHash).run();
  return out({ok:true,id,status:"PENDING",message:"Your prayer request was sent privately to the church team."},201,h);
 }
-const quizSubmit=p.match(/^\\/api\\/public\\/quizzes\\/([0-9a-f-]+)\\/submit$/i);
+const quizSubmit=p.match(/^\/api\/public\/quizzes\/([0-9a-f-]+)\/submit$/i);
 if(quizSubmit&&req.method==="POST"){
  const b=await req.json(),answer=clean(b.answer,1200),participantName=clean(b.participant_name,80);
  if(!answer)return out({error:"Choose or enter an answer before submitting."},400,h);
@@ -170,7 +170,7 @@ if(quizSubmit&&req.method==="POST"){
   const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM quiz_attempts WHERE quiz_id=? AND requester_hash=? AND submitted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(quiz.id,requesterHash).first();
   if(Number(recent?.n||0)>=20)return out({error:"This device has reached the quiz attempt limit. Try again later."},429,h);
  }
- const normalize=value=>clean(String(value||""),1200).toLocaleLowerCase().replace(/^[a-d][.)]\\s*/,"").replace(/\\s+/g," ").trim();
+ const normalize=value=>clean(String(value||""),1200).toLocaleLowerCase().replace(/^[a-d][.)]\s*/,"").replace(/\s+/g," ").trim();
  const isCorrect=normalize(answer)===normalize(quiz.correct_answer);
  const id=uid();
  await env.DB.prepare("INSERT INTO quiz_attempts(id,quiz_id,church_id,participant_name,answer_text,is_correct,requester_hash) VALUES(?,?,?,?,?,?,?)").bind(id,quiz.id,quiz.church_id,participantName||null,answer,isCorrect?1:0,requesterHash).run();
