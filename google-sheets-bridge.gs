@@ -43,6 +43,7 @@ function doPost(e) {
     switch (action) {
       case "list": result = list_(body); break;
       case "get": result = {item:getById_(body.table, body.id)}; break;
+      case "getMany": result = {items:getMany_(body.table, body.ids || [])}; break;
       case "create": result = {item:create_(body.table, body.record || {})}; break;
       case "update": result = {item:update_(body.table, body.id, body.record || {})}; break;
       case "count": result = {count:listRows_(body.table).length}; break;
@@ -134,9 +135,16 @@ function saveAttendance_(sessionId, inputRecords) {
     const key = String(sessionId)+"|"+memberId;
     const record = {id:uid_(),session_id:String(sessionId),member_id:memberId,status:status,reason:clean_(input.reason,300),marked_by:clean_(input.marked_by,100),created_at:now};
     if (Object.prototype.hasOwnProperty.call(byKey,key)) {
-      const i = byKey[key], old = rowObject_(headers,rows[i]);
-      record.id = old.id || record.id; record.created_at = old.created_at || now;
-      rows[i] = rowArray_(headers,Object.assign({},old,record));
+      const i = byKey[key];
+      if (i < rows.length) {
+        const old = rowObject_(headers,rows[i]);
+        record.id = old.id || record.id; record.created_at = old.created_at || now;
+        rows[i] = rowArray_(headers,Object.assign({},old,record));
+      } else {
+        const appendIndex = i - rows.length, old = rowObject_(headers,appended[appendIndex]);
+        record.id = old.id || record.id; record.created_at = old.created_at || now;
+        appended[appendIndex] = rowArray_(headers,Object.assign({},old,record));
+      }
     } else {
       appended.push(rowArray_(headers,record));
       byKey[key] = rows.length + appended.length - 1;
@@ -206,6 +214,13 @@ function getById_(tableName,id) {
   if (!id) throw new Error("Record ID is required.");
   const sheet = sheet_(table), headers = headers_(sheet,table), rowNumber = findRowById_(sheet,indexMap_(headers),String(id));
   return rowNumber ? rowObject_(headers,sheet.getRange(rowNumber,1,1,headers.length).getValues()[0]) : null;
+}
+
+function getMany_(tableName, ids) {
+  const table = assertTable_(tableName);
+  if (!Array.isArray(ids) || ids.length > 1000) throw new Error("Provide no more than 1000 IDs.");
+  const wanted = new Set(ids.map(function(x) { return String(x); }));
+  return listRows_(table).filter(function(row) { return wanted.has(String(row.id)); });
 }
 
 function listRows_(tableName) {
