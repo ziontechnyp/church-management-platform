@@ -56,7 +56,11 @@ async function ensurePushMessaging(){
 }
 async function registerPushForChurch(){
  if(!activeChurch)throw new Error("Choose your church first.");
- if(window.ZionNativePush&&window.ZionNativePush.isNative())return window.ZionNativePush.enable({churchId:activeChurch,apiBaseUrl:API,requestPermission:false});
+ if(window.ZionNativePush&&window.ZionNativePush.isNative()){
+  const result=await window.ZionNativePush.enable({churchId:activeChurch,apiBaseUrl:API,requestPermission:false});
+  if(result?.ok){$("enableNotificationsBtn").dataset.enabled="true";$("enableNotificationsBtn").textContent="Disable notifications"}
+  return result;
+ }
  const messaging=await ensurePushMessaging();
  const swRegistration=await navigator.serviceWorker.register("sw.js");
  await navigator.serviceWorker.ready;
