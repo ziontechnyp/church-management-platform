@@ -394,14 +394,14 @@ function renderForm(){
  if(current==='quizzes'){$('entry').elements.activity_type.addEventListener('change',updateQuizFields);updateQuizFields();}
  if(current==='notifications'){$('entry').elements.target_screen.addEventListener('change',loadNotificationTargets);$('entry').elements.church_id.addEventListener('change',loadNotificationTargets);loadNotificationTargets();}
  if(current==='finance')loadFinanceEvents().catch(e=>formMessage('Could not load events: '+e.message,'error'));
- $('formHeading').textContent=editingRecord?'Edit '+def.label:'Add a record';
+ $('formHeading').textContent=editingRecord?'Edit '+def.label:(current==='notifications'?'Send a push notification':'Add a record');
  $('formHelp').textContent=editingRecord?'Update the details and save your changes.':def.help;
  $('formMode').textContent=editingRecord?'EDIT':'NEW';
  const canSave=editingRecord?(me.role==='MAIN_ADMIN'||!!permissionFor(current,editingRecord.church_id).can_edit):canCreateCurrent();
  $('save').hidden=!canSave;
- $('save').textContent=editingRecord?'Save changes':'Save record';
+ $('save').textContent=editingRecord?'Save changes':(current==='notifications'?'Send notification':'Save record');
  $('cancelEdit').hidden=!editingRecord;
- $('scopeNote').textContent=(activeChurchId()==='*'?'All churches are selected. Choose a church in the form when this record belongs to one church.':'New records will be saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'the selected church')+'.');
+ $('scopeNote').textContent=current==='notifications'?'Select one church or all churches. Only devices that enabled notifications for those churches will receive the message. Main Admin sends immediately; Small Admin requests need approval.':(activeChurchId()==='*'?'All churches are selected. Choose a church in the form when this record belongs to one church.':'New records will be saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'the selected church')+'.');
  formMessage('');
  if(editingRecord){
   for(const field of def.fields){
@@ -426,11 +426,12 @@ function backToSections(){
 function resetEdit(){editingRecord=null;renderForm();}
 function humanValue(key,value,row){
  if(value===null||value===undefined||value==='')return '—';
- if(key==='church_id')return churches.find(c=>c.id===value)?.name||'—';
+ if(key==='church_id')return row?.recipient_scope==='ALL'?'All churches':(churches.find(c=>c.id===value)?.name||'—');
  if(key==='amount_minor')return '₹'+(Number(value)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
  if(key==='entry_type')return value==='INCOME'?'Income':'Expense';
  if(key==='is_active')return String(value)==='1'||value===true?'Active':'Inactive';
  if(key==='status')return String(value).replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+ if(key==='target_screen')return ({home:'Church home',events:'Events',songs:'Songs',quotes:'Encouragement'})[value]||String(value);
  if(['start_at','end_at','starts_at','ends_at'].includes(key)){
   const d=new Date(value);return isNaN(d)?String(value):d.toLocaleString();
  }
