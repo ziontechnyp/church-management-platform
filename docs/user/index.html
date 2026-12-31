@@ -76,7 +76,8 @@ async function registerPushForChurch(){
   });
   pushMessageHandlerAttached=true;
  }
- $("enableNotificationsBtn").textContent="Notifications enabled";
+ $("enableNotificationsBtn").dataset.enabled="true";
+ $("enableNotificationsBtn").textContent="Disable notifications";
  $("enableNotificationsBtn").disabled=false;
  return result;
 }
@@ -84,10 +85,23 @@ async function enableNotifications(){
  const button=$("enableNotificationsBtn");button.disabled=true;
  try{
   if(window.ZionNativePush&&window.ZionNativePush.isNative()){
-   await window.ZionNativePush.enable({churchId:activeChurch,apiBaseUrl:API,requestPermission:true});
-   button.textContent="Notifications enabled";button.disabled=false;
-   $("notice").textContent="Native notifications are enabled for "+(churches.find(c=>c.id===activeChurch)?.name||"your church")+". Tap a notification to open its related screen.";
-   return;
+   if(button.dataset.enabled==="true"){
+    await window.ZionNativePush.disable();button.dataset.enabled="false";button.textContent="Enable notifications";
+    $("notice").textContent="Notifications are turned off on this device.";
+   }else{
+    await window.ZionNativePush.enable({churchId:activeChurch,apiBaseUrl:API,requestPermission:true});
+    button.dataset.enabled="true";button.textContent="Disable notifications";
+    $("notice").textContent="Native notifications are enabled for "+(churches.find(c=>c.id===activeChurch)?.name||"your church")+". Tap a notification to open its related screen.";
+   }
+   button.disabled=false;return;
+  }
+  if(button.dataset.enabled==="true"){
+   const messaging=await ensurePushMessaging();
+   const cfgResponse=await fetch(API+"/api/public/push-config");const cfg=await cfgResponse.json();
+   const token=await messaging.getToken({vapidKey:cfg.vapidKey,serviceWorkerRegistration:pushRegistration||await navigator.serviceWorker.register("sw.js")});
+   await fetch(API+"/api/push/unregister",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})});
+   await messaging.deleteToken();button.dataset.enabled="false";button.textContent="Enable notifications";
+   $("notice").textContent="Notifications are turned off on this device.";button.disabled=false;return;
   }
   if(!("Notification" in window)||!("serviceWorker" in navigator))throw new Error("This browser does not support web push notifications.");
   const permission=Notification.permission==="granted"?"granted":await Notification.requestPermission();
