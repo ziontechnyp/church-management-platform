@@ -118,6 +118,10 @@ function safeUrl(value){try{const u=new URL(value);return ["https:","http:"].inc
 async function api(path){const r=await fetch(API+path,{headers:{Accept:"application/json"}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Unable to load content");return d}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function empty(title,detail){const box=el("div","empty");box.append(el("strong","",title),document.createTextNode(detail));$("contentGrid").replaceChildren(box)}
+function readCache(key){try{const raw=localStorage.getItem(key);return raw?JSON.parse(raw):null}catch{return null}}
+function writeCache(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
+function contentCacheKey(church,type,search){return "zion:user-content:"+church+":"+type+":"+(search||"")}
+
 function render(items,type){const grid=$("contentGrid");grid.replaceChildren();if(!items.length){empty("Nothing published here yet","Your church administrators will add content here. Check again soon.");return}
 for(const item of items){const card=el("article","card"),top=el("div","card-top"),tag=el("span","tag",type==="songs"?(item.language||"Song"):type==="quotes"?(item.language||"Encouragement"):"Church event");top.append(tag);const dateVal=item.start_at||item.created_at;if(dateVal){const d=new Date(dateVal);if(!Number.isNaN(d.valueOf()))top.append(el("span","date",d.toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})))}card.append(top);
 if(type==="songs"){card.append(el("h3","",item.title||"Untitled song"));if(item.lyrics)card.append(el("p","",item.lyrics));const audio=safeUrl(item.audio_url),video=safeUrl(item.video_url);if(audio){const a=el("audio");a.controls=true;a.preload="none";a.src=audio;card.append(a)}const links=el("div","links");if(video){const a=el("a","", "Watch video ↗");a.href=video;a.target="_blank";a.rel="noopener noreferrer";links.append(a)}if(links.childNodes.length)card.append(links)}
@@ -125,11 +129,43 @@ else if(type==="quotes"){card.append(el("h3","",item.quote_text||""));if(item.au
 else{card.append(el("h3","",item.title||"Church event"));if(item.description)card.append(el("p","",item.description));if(item.start_at){const d=new Date(item.start_at);if(!Number.isNaN(d.valueOf()))card.append(el("p","meta","When: "+d.toLocaleString()))}if(item.venue)card.append(el("p","meta","Where: "+item.venue))}
 card.dataset.contentId=item.id||'';if(item.id)card.id='content-item-'+item.id;grid.append(card)
 }}
-async function loadChurches(){const d=await api("/api/public/churches");churches=d.churches||[];const sel=$("churchSelect");sel.replaceChildren();for(const c of churches){const o=el("option","",c.name);o.value=c.id;sel.append(o)}if(!churches.length){empty("No active churches found","Please contact your church administrator.");return}const requested=new URLSearchParams(location.search).get("church_id");activeChurch=churches.some(c=>c.id===requested)?requested:churches[0].id;sel.value=activeChurch;await loadContent();if(window.ZionNativePush&&window.ZionNativePush.isNative())registerPushForChurch().catch(err=>$("notice").textContent=err.message);else if("Notification" in window&&Notification.permission==="granted")registerPushForChurch().catch(err=>$("notice").textContent=err.message)}
-async function loadContent(){const seq=++requestSeq;const [title,sub]=copy[activeTab];$("sectionTitle").textContent=title;$("sectionSub").textContent=sub;const tabButtons=document.querySelectorAll("[data-tab]");tabButtons.forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===activeTab)));$("contentGrid").replaceChildren(el("div","empty","Loading…"));if(!activeChurch)return;const params=new URLSearchParams({type:activeTab,church_id:activeChurch,limit:"60"});if(query)params.set("q",query);try{const d=await api("/api/public/content?"+params.toString());if(seq!==requestSeq)return;render(d.items||[],activeTab);
-const targetId=new URLSearchParams(location.search).get("item_id");
-if(targetId){const target=[...$("contentGrid").children].find(card=>card.dataset.contentId===targetId);if(target){target.classList.add("deep-link-target");target.setAttribute("tabindex","-1");target.scrollIntoView({behavior:"smooth",block:"center"});target.focus({preventScroll:true});}}
-if(d.storage==="sheets_pending")$("notice").textContent="Quotes will appear here after the Google Sheets content store is connected and published.";else $("notice").textContent="This user app shares published content with the Zion Admin Platform. Member records and attendance remain private."}catch(e){if(seq===requestSeq)empty("Content is temporarily unavailable",e.message)}}
+async function loadChurches(){
+ let online=true;
+ try{const d=await api("/api/public/churches");churches=d.churches||[];writeCache("zion:user-churches",churches)}
+ catch(error){online=false;churches=readCache("zion:user-churches")||[];if(!churches.length)throw error}
+ const sel=$("churchSelect");sel.replaceChildren();
+ for(const c of churches){const o=el("option","",c.name);o.value=c.id;sel.append(o)}
+ if(!churches.length){empty("No active churches found","Please contact your church administrator.");return}
+ const requested=new URLSearchParams(location.search).get("church_id");
+ const saved=readCache("zion:selected-church");
+ activeChurch=churches.some(c=>c.id===requested)?requested:churches.some(c=>c.id===saved)?saved:churches[0].id;
+ writeCache("zion:selected-church",activeChurch);sel.value=activeChurch;
+ if(!online)$("notice").textContent="You are offline. Showing the last saved church and any previously loaded public content.";
+ await loadContent();
+ if(window.ZionNativePush&&window.ZionNativePush.isNative())registerPushForChurch().catch(err=>{if(online)$("notice").textContent=err.message});
+ else if("Notification" in window&&Notification.permission==="granted")registerPushForChurch().catch(err=>{if(online)$("notice").textContent=err.message});
+}
+async function loadContent(){
+ const seq=++requestSeq,[title,sub]=copy[activeTab];
+ $("sectionTitle").textContent=title;$("sectionSub").textContent=sub;
+ document.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===activeTab)));
+ $("contentGrid").replaceChildren(el("div","empty","Loading…"));if(!activeChurch)return;
+ const params=new URLSearchParams({type:activeTab,church_id:activeChurch,limit:"60"});if(query)params.set("q",query);
+ const key=contentCacheKey(activeChurch,activeTab,query);
+ try{
+  const d=await api("/api/public/content?"+params.toString());if(seq!==requestSeq)return;
+  const items=d.items||[];render(items,activeTab);writeCache(key,items);writeCache("zion:selected-church",activeChurch);
+  const targetId=new URLSearchParams(location.search).get("item_id");
+  if(targetId){const target=[...$("contentGrid").children].find(card=>card.dataset.contentId===targetId);if(target){target.classList.add("deep-link-target");target.setAttribute("tabindex","-1");target.scrollIntoView({behavior:"smooth",block:"center"});target.focus({preventScroll:true});}}
+  if(d.storage==="sheets_pending")$("notice").textContent="Quotes will appear here after the Google Sheets content store is connected and published.";
+  else $("notice").textContent="Published content is current. Public songs, encouragement and events from this church may remain available offline on this device.";
+ }catch(error){
+  if(seq!==requestSeq)return;
+  const cached=readCache(key);
+  if(Array.isArray(cached)){render(cached,activeTab);$("notice").textContent="You are offline. Showing previously saved public content; reconnect to refresh it."}
+  else empty("Content is temporarily unavailable",error.message);
+ }
+}
 
 function handlePushDestination(payload){
  const link=payload&&payload.link;if(!link)return;
@@ -148,7 +184,7 @@ window.addEventListener("zion:push-open",event=>handlePushDestination(event.deta
 if(window.__ZION_PENDING_PUSH){handlePushDestination(window.__ZION_PENDING_PUSH);window.__ZION_PENDING_PUSH=null}
 
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{activeTab=b.dataset.tab;loadContent()}));
-$("churchSelect").addEventListener("change",e=>{activeChurch=e.target.value;const u=new URL(location.href);u.searchParams.set("church_id",activeChurch);history.replaceState({}, "",u);loadContent();if(window.ZionNativePush&&window.ZionNativePush.isNative())registerPushForChurch().catch(err=>$("notice").textContent=err.message);else if("Notification" in window&&Notification.permission==="granted")registerPushForChurch().catch(err=>$("notice").textContent=err.message)});
+$("churchSelect").addEventListener("change",e=>{activeChurch=e.target.value;writeCache("zion:selected-church",activeChurch);const u=new URL(location.href);u.searchParams.set("church_id",activeChurch);history.replaceState({}, "",u);loadContent();if(window.ZionNativePush&&window.ZionNativePush.isNative())registerPushForChurch().catch(err=>$("notice").textContent=err.message);else if("Notification" in window&&Notification.permission==="granted")registerPushForChurch().catch(err=>$("notice").textContent=err.message)});
 $("search").addEventListener("input",e=>{query=e.target.value.trim();clearTimeout(window.__searchTimer);window.__searchTimer=setTimeout(loadContent,250)});
 $("refresh").addEventListener("click",loadContent);
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;$("installBtn").classList.remove("hide")});
