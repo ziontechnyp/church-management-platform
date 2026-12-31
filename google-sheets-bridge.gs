@@ -29,6 +29,7 @@ function initializeScriptProperties() {
 }
 
 function doPost(e) {
+  let lock = null;
   try {
     const body = JSON.parse(e && e.postData && e.postData.contents || "{}");
     const expected = PropertiesService.getScriptProperties().getProperty("WORKER_SECRET") || "";
@@ -49,6 +50,8 @@ function doPost(e) {
     return json_(Object.assign({ok:true}, result || {}));
   } catch (err) {
     return json_({ok:false,error:safeError_(err)});
+  } finally {
+    if (lock && lock.hasLock()) lock.releaseLock();
   }
 }
 
@@ -222,7 +225,7 @@ function rowArray_(headers,record) {
   return headers.map(function(header) {
     const value = record[header];
     if (value === undefined || value === null) return "";
-    if (typeof value === "string" && /^[=+\\-@]/.test(value)) return "'" + value;
+    if (typeof value === "string" && /^[=+\-@]/.test(value)) return "'" + value;
     return value;
   });
 }
