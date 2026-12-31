@@ -58,15 +58,25 @@ The browser push code remains for the web preview. Store builds use the native F
 
 Never commit APNs private keys, signing certificates, keystores, or passwords. Keep them in the relevant secret manager.
 
-## App features required before release
+## App features implemented in the native scaffold
 
-- Native FCM registration, foreground notifications and notification-tap routing to the matching Church, Events, Songs or Encouragement screen
-- Android back-button behavior and safe external-link handling
-- Loading, offline, empty and API-error states
-- Stable app icon, adaptive Android icon, splash screen and store screenshots
-- Privacy policy, support contact and accurate store privacy disclosures
-- Accessibility checks, small-screen testing and release signing
-- App Store / Play Store metadata and production testing
+- Native FCM registration, foreground notification handling and notification-tap routing to the selected Church, Events, Songs or Encouragement destination
+- Optional notification opt-in and opt-out, with token refresh handling
+- Android back-button handling, safe external links and the native share sheet
+- Local Saved library for songs, encouragement and events, stored on the device
+- Device-local event reminders scheduled 30 minutes before an event
+- Offline cache for previously loaded churches and public content
+- App icon and native splash resources generated for Android
+- Privacy and support pages linked from the User App (publisher/contact placeholders still need replacement)
+
+## Remaining release work
+
+- Generate and compile the iOS native project on a macOS/Xcode runner
+- Configure Firebase Android and iOS app registrations and test FCM on physical devices
+- Configure APNs and the Cloudflare FCM service-account secret
+- Replace all publisher/contact placeholders in the privacy and support pages
+- Complete accessibility and device-size testing, release signing and store screenshots
+- Complete Google Play and App Store metadata and production policy declarations
 
 ## Store-release notes
 
@@ -76,4 +86,4 @@ Apple requires an accessible privacy policy link in the app and in App Store Con
 
 ## Current status
 
-The repository now contains the Capacitor configuration, pinned npm dependencies, native FCM registration bridge, native notification-tap routing, and a Pages build step for the shared web/native bridge. The Worker now labels each device subscription as web, Android or iOS so native notifications can be delivered with an OS-visible notification payload while browser subscriptions retain data-only delivery. The `0006_native_push_platform.sql` migration must be applied to D1 before registering native devices. Native Android/iOS platform folders, Firebase Android/iOS registrations, APNs key upload, app signing, and store submissions are not created or verified yet.
+The repository now contains the Capacitor configuration, pinned npm dependencies, native FCM registration bridge, native notification-tap routing, and a Pages build step for the shared web/native bridge. The Worker now labels each device subscription as web, Android or iOS so native notifications can be delivered with an OS-visible notification payload while browser subscriptions retain data-only delivery. The `0006_native_push_platform.sql` migration has been applied and verified in D1. The Android project folder and native app resources have been generated and committed; the CI debug APK compile is the next verification. The iOS project is still waiting for its macOS generation job. Firebase Android/iOS registrations, APNs key upload, production sender secrets, app-store signing and submissions are not yet configured or verified.
