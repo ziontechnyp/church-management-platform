@@ -137,6 +137,16 @@ async function scheduleEventReminder(options = {}) {
     const requested = await LocalNotifications.requestPermissions();
     if (requested.display !== "granted") throw new Error("Notification permission was not granted for event reminders.");
   }
+  if (Capacitor.getPlatform() === "android") {
+    await LocalNotifications.createChannel({
+      id: "zion_announcements",
+      name: "Church announcements",
+      description: "Church announcements and event reminders",
+      importance: 4,
+      visibility: 1,
+      sound: "default"
+    });
+  }
   const reminderAt = new Date(Math.max(Date.now() + 5000, startAt.getTime() - 30 * 60 * 1000));
   const link = new URL("https://ziontechnyp.github.io/church-management-platform/user/");
   if (options.churchId) link.searchParams.set("church_id", String(options.churchId));
