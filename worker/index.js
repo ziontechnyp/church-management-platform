@@ -181,10 +181,10 @@ if(mm&&moduleDefs[mm[1]]){
  }
  if(req.method==="GET"){
   let rows,requested=url.searchParams.get("church_id");
-  if(sheetsModuleTables[mm[1]]){
-   if(!sheetsEnabled(env))return out({error:"Google Sheets storage is not enabled yet"},503,h);
+  if(sheetsModuleTables[mm[1]]&&sheetsEnabled(env)){
    try{const filters=requested&&requested!=="*"?{church_id:requested}:{};const d=await sheetsCall(env,"list",{table:sheetsModuleTables[mm[1]],filters,limit:200,sort_by:"created_at",direction:"desc"});return out({items:d.items||[]},200,h)}catch(err){return out({error:err.message||"Google Sheets storage unavailable"},503,h)}
   }
+  if(mm[1]==="quotes"&&!sheetsEnabled(env))return out({error:"Quotes storage is not configured yet"},503,h);
   if(mm[1]==="transfers"){
    if(u.role==="MAIN_ADMIN"&&requested&&requested!=="*")rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE from_church_id=? OR to_church_id=? ORDER BY created_at DESC LIMIT 200").bind(requested,requested).all();
    else if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
@@ -195,8 +195,7 @@ if(mm&&moduleDefs[mm[1]]){
   return out({items:rows.results},200,h);
  }
  if(req.method==="POST"){
-  if(sheetsModuleTables[mm[1]]){
-   if(!sheetsEnabled(env))return out({error:"Google Sheets storage is not enabled yet"},503,h);
+  if(sheetsModuleTables[mm[1]]&&sheetsEnabled(env)){
    let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
    if(!keys.length)return out({error:"Enter module data"},400,h);
    if(mm[1]==="events"&&!b.church_id)return out({error:"Select a church"},400,h);
@@ -204,6 +203,7 @@ if(mm&&moduleDefs[mm[1]]){
    if(mm[1]==="events"||mm[1]==="quotes")record.created_by=u.id;
    try{await sheetsCall(env,"create",{table:sheetsModuleTables[mm[1]],record});await audit(env,u,"CREATE",mm[1],id,{module:mm[1]},ip);return out({ok:true,id},201,h)}catch(err){return out({error:err.message||"Record could not be saved"},400,h)}
   }
+  if(mm[1]==="quotes"&&!sheetsEnabled(env))return out({error:"Quotes storage is not configured yet"},503,h);
   if(["members","attendance","transfers","assignments","approvals"].includes(mm[1]))return out({error:"Use the dedicated management workflow for this module"},400,h);
   let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
   if(!keys.length)return out({error:"Enter module data"},400,h);
@@ -222,7 +222,7 @@ let moduleRecordRoute=p.match(/^\/api\/modules\/([a-z]+)\/([0-9a-f-]+)$/i);
 if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
  const key=moduleRecordRoute[1],def=moduleDefs[key];
  if(["members","attendance","transfers","assignments","approvals"].includes(key))return out({error:"Use the dedicated management workflow for this module"},400,h);
- let old;if(sheetsModuleTables[key]){if(!sheetsEnabled(env))return out({error:"Google Sheets storage is not enabled yet"},503,h);try{old=(await sheetsCall(env,"get",{table:sheetsModuleTables[key],id:moduleRecordRoute[2]})).item}catch(err){return out({error:err.message||"Google Sheets storage unavailable"},503,h)}}else old=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE id=?").bind(moduleRecordRoute[2]).first();if(!old)return out({error:"Record not found"},404,h);
+ let old;if(sheetsModuleTables[key]&&sheetsEnabled(env)){try{old=(await sheetsCall(env,"get",{table:sheetsModuleTables[key],id:moduleRecordRoute[2]})).item}catch(err){return out({error:err.message||"Google Sheets storage unavailable"},503,h)}}else if(key==="quotes")return out({error:"Quotes storage is not configured yet"},503,h);else old=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE id=?").bind(moduleRecordRoute[2]).first();if(!old)return out({error:"Record not found"},404,h);
  if(u.role!=="MAIN_ADMIN"){let permission=await env.DB.prepare("SELECT can_edit FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,old.church_id,key).first();if(!permission?.can_edit)return out({error:"You cannot edit this module record"},403,h)}
  let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
  if(!keys.length)return out({error:"No editable fields supplied"},400,h);
