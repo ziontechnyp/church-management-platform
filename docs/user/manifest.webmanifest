@@ -1,0 +1,18 @@
+{
+  "name": "Zion Church Community",
+  "short_name": "Zion",
+  "description": "Church songs, encouragement and events",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7f3",
+  "theme_color": "#142d36",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
