@@ -43,7 +43,7 @@ Capacitor copies the contents of `docs/user` into the native app. Keep the app's
 
 ## Firebase native push setup
 
-The current browser push code is for the web preview. Store builds must use the native Firebase Messaging plugin.
+The browser push code remains for the web preview. Store builds use the native Firebase Messaging plugin from `mobile/native-push.js`, bundled into `docs/user/native-push.bundle.js` during `npm run build`.
 
 1. Create/select one Firebase project for Zion.
 2. Register an Android app using package name `com.ziontechnyp.churchplatform`.
@@ -74,4 +74,4 @@ Apple requires an accessible privacy policy link in the app and in App Store Con
 
 ## Current status
 
-This commit establishes the Capacitor configuration and package dependencies. Native platform folders, Firebase Android/iOS registrations, app signing, and store submissions are not created or verified yet.
+The repository now contains the Capacitor configuration, pinned npm dependencies, native FCM registration bridge, native notification-tap routing, and a Pages build step for the shared web/native bridge. The Worker now labels each device subscription as web, Android or iOS so native notifications can be delivered with an OS-visible notification payload while browser subscriptions retain data-only delivery. The `0006_native_push_platform.sql` migration must be applied to D1 before registering native devices. Native Android/iOS platform folders, Firebase Android/iOS registrations, APNs key upload, app signing, and store submissions are not created or verified yet.
