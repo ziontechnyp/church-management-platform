@@ -1,5 +1,5 @@
-const CACHE="zion-user-app-v3";
-const SHELL=["./","./index.html","./manifest.webmanifest","./icon.svg","../js/config.js"];
+const CACHE="zion-user-app-v4";
+const SHELL=["./","./index.html","./manifest.webmanifest","./icon.svg","./config.js"];
 const DEFAULT_USER_URL="https://ziontechnyp.github.io/church-management-platform/user/";
 const USER_PATH="/church-management-platform/user/";
 
