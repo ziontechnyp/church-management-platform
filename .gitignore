@@ -17,3 +17,5 @@ ios/build/
 ios/DerivedData/
 *.xcuserstate
 xcuserdata/
+
+docs/user/native-push.bundle.js
