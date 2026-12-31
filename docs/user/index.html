@@ -31,8 +31,9 @@ main{padding:34px 0 60px}.hero{background:linear-gradient(115deg,#173f3d,#225f57
 <script>
 const API=(window.APP_CONFIG&&window.APP_CONFIG.API_BASE_URL)||"";
 const $=id=>document.getElementById(id);
-let activeChurch="",activeTab="songs",query="",churches=[],deferredInstall=null,requestSeq=0,pushMessaging=null,pushRegistration=null,pushMessageHandlerAttached=false;\nconst routeParams=new URLSearchParams(location.search);if(copy[routeParams.get("tab")])activeTab=routeParams.get("tab");
+let activeChurch="",activeTab="songs",query="",churches=[],deferredInstall=null,requestSeq=0,pushMessaging=null,pushRegistration=null,pushMessageHandlerAttached=false;
 const copy={songs:["Church songs","Songs and worship resources shared by your church."],quotes:["Words of encouragement","Scripture-inspired thoughts and quotes for your day."],events:["Church events","Gatherings and events announced by your church."]};
+const routeParams=new URLSearchParams(location.search);if(copy[routeParams.get("tab")])activeTab=routeParams.get("tab");
 async function loadExternalScript(src){
  return new Promise((resolve,reject)=>{
   const existing=[...document.scripts].find(s=>s.src===src);
@@ -111,7 +112,7 @@ const targetId=new URLSearchParams(location.search).get("item_id");
 if(targetId){const target=[...$("contentGrid").children].find(card=>card.dataset.contentId===targetId);if(target){target.classList.add("deep-link-target");target.setAttribute("tabindex","-1");target.scrollIntoView({behavior:"smooth",block:"center"});target.focus({preventScroll:true});}}
 if(d.storage==="sheets_pending")$("notice").textContent="Quotes will appear here after the Google Sheets content store is connected and published.";else $("notice").textContent="This user app shares published content with the Zion Admin Platform. Member records and attendance remain private."}catch(e){if(seq===requestSeq)empty("Content is temporarily unavailable",e.message)}}
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>{activeTab=b.dataset.tab;loadContent()}));
-$("churchSelect").addEventListener("change",e=>{activeChurch=e.target.value;const u=new URL(location.href);u.searchParams.set("church_id",activeChurch);history.replaceState({}, "",u);loadContent();if(Notification.permission==="granted")registerPushForChurch().catch(err=>$("notice").textContent=err.message)});
+$("churchSelect").addEventListener("change",e=>{activeChurch=e.target.value;const u=new URL(location.href);u.searchParams.set("church_id",activeChurch);history.replaceState({}, "",u);loadContent();if("Notification" in window&&Notification.permission==="granted")registerPushForChurch().catch(err=>$("notice").textContent=err.message)});
 $("search").addEventListener("input",e=>{query=e.target.value.trim();clearTimeout(window.__searchTimer);window.__searchTimer=setTimeout(loadContent,250)});
 $("refresh").addEventListener("click",loadContent);
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;$("installBtn").classList.remove("hide")});
