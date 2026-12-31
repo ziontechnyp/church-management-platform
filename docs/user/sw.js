@@ -5,6 +5,7 @@ const PUSH_API="https://church-management-platform-api.zion-church-admin.workers
 // Handle notification taps before loading Firebase Messaging so our deep link wins.
 self.addEventListener("notificationclick",event=>{
  event.notification.close();
+ event.stopImmediatePropagation();
  const data=event.notification&&event.notification.data||{};
  const fcm=data.FCM_MSG||{};
  const fcmData=fcm.data||{};
