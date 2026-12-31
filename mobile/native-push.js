@@ -108,7 +108,25 @@ async function enable(options = {}) {
   const token = result?.token || "";
   if (!token) throw new Error("Firebase did not return a native FCM token. Check the Firebase Android/iOS setup.");
   cachedToken = token;
-  return saveToken(currentChurch, currentApi, cachedToken);
+  const saved = await saveToken(currentChurch, currentApi, cachedToken);
+  return saved;
+}
+
+async function disable() {
+  if (!native) return { ok: false, reason: "not_native" };
+  if (cachedToken && currentApi) {
+    const response = await fetch(currentApi + "/api/push/unregister", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify({ token: cachedToken })
+    });
+    if (!response.ok) throw new Error("Could not remove this device from the church notification list.");
+  }
+  try { await FirebaseMessaging.deleteToken(); } catch (error) {
+    console.warn("The device token could not be deleted locally.", error);
+  }
+  cachedToken = "";
+  return { ok: true };
 }
 
 async function refresh(options = {}) {
@@ -124,5 +142,7 @@ if (native) setupListeners().catch(error => console.error("Native push listeners
 window.ZionNativePush = {
   isNative: () => native,
   enable,
+  disable,
+  isEnabled: () => Boolean(cachedToken),
   refresh
 };
