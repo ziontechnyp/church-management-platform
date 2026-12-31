@@ -309,12 +309,20 @@ if(p==="/api/notifications"&&req.method==="GET"){
 let notificationReview=p.match(/^\/api\/notifications\/([0-9a-f-]+)\/review$/i);
 if(notificationReview&&req.method==="POST"){
  if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
- let b=await req.json(),status=["APPROVED","REJECTED"].includes(b.status)?b.status:"";if(!status)return out({error:"Choose approve or reject"},400,h);
+ let b=await req.json(),requestedStatus=["APPROVED","REJECTED"].includes(b.status)?b.status:"";if(!requestedStatus)return out({error:"Choose approve or reject"},400,h);
  let n=await env.DB.prepare("SELECT * FROM notification_requests WHERE id=? AND status='PENDING'").bind(notificationReview[1]).first();if(!n)return out({error:"Pending notification request not found"},404,h);
- await env.DB.prepare("UPDATE notification_requests SET status=?,approved_by=? WHERE id=?").bind(status,u.id,n.id).run();
- await env.DB.prepare("INSERT INTO approvals(id,church_id,request_type,request_id,status,requested_by,reviewed_by,review_note,reviewed_at) VALUES(?,?, 'NOTIFICATION',?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(uid(),n.church_id,n.id,status,n.requested_by,u.id,clean(b.review_note,500)||null).run();
- await audit(env,u,"NOTIFICATION_"+status,"notification_request",n.id,{review_note:clean(b.review_note,500)},ip);
- return out({ok:true,status,delivery:"NOT_CONFIGURED"},200,h)
+ let delivery={status:"REJECTED",sent:0,failed:0},finalStatus="REJECTED";
+ if(requestedStatus==="APPROVED"){
+  try{delivery=await dispatchPush(env,{recipient_scope:n.recipient_scope||"CHURCH",church_id:n.church_id,title:n.title,message:n.message,target_screen:n.target_screen||"home",target_item_id:n.target_item_id||null});}
+  catch(err){return out({error:err.message||"FCM delivery failed. This request remains pending so it can be retried after Firebase is configured."},503,h)}
+  finalStatus=delivery.status;
+  await env.DB.prepare("UPDATE notification_requests SET status=?,approved_by=?,sent_count=?,failed_count=?,sent_at=?,delivery_error=? WHERE id=?").bind(finalStatus,u.id,delivery.sent,delivery.failed,new Date().toISOString(),delivery.failed?"Some devices could not receive the notification.":null,n.id).run();
+ }else{
+  await env.DB.prepare("UPDATE notification_requests SET status='REJECTED',approved_by=? WHERE id=?").bind(u.id,n.id).run();
+ }
+ await env.DB.prepare("INSERT INTO approvals(id,church_id,request_type,request_id,status,requested_by,reviewed_by,review_note,reviewed_at) VALUES(?,?, 'NOTIFICATION',?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(uid(),n.church_id,n.id,requestedStatus,n.requested_by,u.id,clean(b.review_note,500)||null).run();
+ await audit(env,u,"NOTIFICATION_"+requestedStatus,"notification_request",n.id,{review_note:clean(b.review_note,500),sent_count:delivery.sent,failed_count:delivery.failed},ip);
+ return out({ok:true,status:finalStatus,delivery},200,h);
 }
 if(p==="/api/transfers"&&req.method==="GET"){
  if(sheetsEnabled(env)){try{let rows;if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM member_transfers ORDER BY created_at DESC LIMIT 250").all();else rows=await env.DB.prepare("SELECT * FROM member_transfers WHERE (from_church_id IN(SELECT church_id FROM admin_assignments WHERE user_id=? AND module_key='members' AND can_view=1) OR to_church_id IN(SELECT church_id FROM admin_assignments WHERE user_id=? AND module_key='members' AND can_view=1)) ORDER BY created_at DESC LIMIT 250").bind(u.id,u.id).all();const list=rows.results||[],ids=[...new Set(list.map(x=>x.member_id))],memberRows=ids.length?(await sheetsCall(env,"getMany",{table:"Members",ids})).items||[]:[],churchRows=(await env.DB.prepare("SELECT id,name FROM churches").all()).results||[],membersById=Object.fromEntries(memberRows.map(x=>[x.id,x])),churchesById=Object.fromEntries(churchRows.map(x=>[x.id,x.name]));return out({transfers:list.map(x=>({...x,member_name:membersById[x.member_id]?.name||"Unknown member",from_church_name:churchesById[x.from_church_id]||"",to_church_name:churchesById[x.to_church_id]||""}))},200,h)}catch(err){return out({error:err.message||"Transfer records could not be loaded"},503,h)}}
