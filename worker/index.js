@@ -45,7 +45,7 @@ async function fcmAccessToken(env){
  return data.access_token;
 }
 async function sendOneFcm(env,token,title,body,link,access){
- const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(env.FCM_PROJECT_ID)+"/messages:send",{method:"POST",headers:{"Authorization":"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({message:{token,notification:{title,body},data:{link},webpush:{fcm_options:{link},notification:{icon:"https://ziontechnyp.github.io/church-management-platform/user/icon.svg"}}}})});
+ const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(env.FCM_PROJECT_ID)+"/messages:send",{method:"POST",headers:{"Authorization":"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({message:{token,data:{title:String(title),body:String(body),link:String(link)}}})});
  const data=await response.json().catch(()=>({}));
  if(!response.ok){const detail=data?.error?.message||"FCM delivery failed.";const code=JSON.stringify(data?.error||{});return {ok:false,stale:code.includes("UNREGISTERED")||code.includes("registration-token-not-registered"),error:detail};}
  return {ok:true};
