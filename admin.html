@@ -37,6 +37,16 @@ label{font-weight:600;font-size:13px}
 .cards{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px}.cards div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 18px;color:var(--mute)}.cards strong{display:block;font-size:28px;color:var(--ink)}
 .login{max-width:360px;margin:14vh auto;padding:20px;display:grid;gap:12px}
 #msg{color:var(--mute)}
+/* Clear, consistent navigation and role-management layout */
+nav{gap:5px}
+.navgroup{display:grid;gap:3px;margin:2px 0 10px}
+.navgroup small{color:#aaa4cc;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:8px 12px 3px}
+nav button{width:100%;text-align:left}
+nav button[aria-current]{background:var(--gold);color:#251d4a;font-weight:800}
+main h1{margin:4px 0 18px;font-size:28px}
+.help{color:var(--mute);font-size:13px;line-height:1.5;margin:0 0 14px}
+.cards div{min-width:145px}
+@media(max-width:760px){nav{display:flex;align-items:flex-start;gap:8px}.navgroup{display:flex;align-items:center;margin:0}.navgroup small{display:none}nav button{width:auto;white-space:nowrap}}
 @media(max-width:760px){.app{display:block}nav{flex-direction:row;overflow:auto;padding:10px;white-space:nowrap}nav b{display:none}main{padding:14px}.f{grid-template-columns:1fr}}
 </style>
 </head>
@@ -83,6 +93,18 @@ admins:['Admin roles','','name:Name email:Email role:Role status:Status']};
 const F={},COLS={},HEAD={},RX={date:/^\d{4}-\d\d-\d\d$/,'datetime-local':/^\d{4}-\d\d-\d\dT\d\d:\d\d$/};
 for(const k in M){F[k]=M[k][2].split(' ').map(x=>{const[n,l,t='text']=x.split(':');return{n,l:l.replaceAll('_',' '),t}});COLS[k]=F[k].filter(x=>x.t!=='area').slice(0,6).map(x=>x.n);F[k].forEach(x=>HEAD[x.n]=x.l)}
 const tabs=()=>Object.keys(M).filter(k=>isMain()||!['overview','churches','requests','admins'].includes(k)&&perms.some(p=>p.module_key===(k==='transfers'?'members':k)&&p.can_view));
+const navGroups=()=>{
+  const available=new Set(tabs());
+  const groups=[
+    ['Home',['overview']],
+    ['Church setup',['churches']],
+    ['People & access',['members','admins','transfers','requests']],
+    ['Church activities',['attendance','groups']],
+    ['Content',['songs','events','verses','quizzes','notifications']],
+    ['Finance',['finance']]
+  ];
+  return groups.map(([name,items])=>[name,items.filter(k=>available.has(k))]).filter(([,items])=>items.length);
+};
 const shown=()=>rows.filter(r=>COLS[S.tab].map(k=>r[k]).join(' ').toLowerCase().includes(S.q));
 
 function signIn(){
@@ -104,7 +126,7 @@ function shell(){
   const listOnly=['overview','transfers','requests','admins'].includes(k);
   $('#root').replaceChildren(h('div',{className:'app'},
     h('nav',{},h('b',{textContent:'Zion Admin'}),
-      tabs().map(t=>h('button',{textContent:M[t][0],ariaCurrent:t===k?'page':null,onclick:()=>{S.tab=t;S.q='';rows=[];shell();load()}})),
+      navGroups().map(([label,items])=>h('section',{className:'navgroup'},h('small',{textContent:label}),items.map(t=>h('button',{textContent:M[t][0],ariaCurrent:t===k?'page':null,onclick:()=>{S.tab=t;S.q='';rows=[];shell();load()}})))),
       h('button',{textContent:'Sign out',onclick:signOut})),
     h('main',{},h('h1',{textContent:M[k][0]}),h('div',{id:'cards',className:'cards'}),
       h('div',{className:'bar'},
@@ -190,11 +212,12 @@ async function mark(s){
   modal('Attendance: '+s.title,members.map(m=>field(m.name,m.member_id,m.status||'PRESENT',o)),d=>api('/api/attendance/'+s.id+'/records','POST',{records:members.map(m=>({member_id:m.member_id,status:d[m.member_id],reason:m.reason}))}));
 }
 function assign(p,adminId){
-  const role=field('Role','role',p.role in ROLES?p.role:'Members admin',Object.keys(ROLES).map(n=>[n,n]));
-  const church=field('Church','church',adminId?p.scope:p.church_id,[['*','All current churches'],...churches.map(c=>[c.id,c.name])]);
-  if(adminId)return modal('Change role for '+p.name,[role,church],d=>api('/api/admins/'+adminId+'/permissions','PUT',{assignments:grant(d.role,d.church)}));
+  const role=field('What should this person manage?','role',p.role in ROLES?p.role:'Members admin',Object.keys(ROLES).map(n=>[n,n]));
+  const church=field('Which church?','church',adminId?p.scope:p.church_id,[['*','All churches'],...churches.map(c=>[c.id,c.name])]);
+  const note=h('p',{className:'wide help',textContent:'Choose one role and one church scope. The app keeps the same layout; this choice only controls which sections and actions the person can access.'});
+  if(adminId)return modal('Update access: '+p.name,[role,church,note],d=>api('/api/admins/'+adminId+'/permissions','PUT',{assignments:grant(d.role,d.church)}));
   const pass=[...crypto.getRandomValues(new Uint8Array(14))].map(n=>'abcdefghijkmnpqrstuvwxyz23456789'[n%32]).join('');
-  modal('Make '+p.name+' an admin',[field('Sign-in email','email',p.email||'','email'),field('Temporary password','password',pass),role,church,h('p',{className:'wide',textContent:'Copy this password before saving and share it privately. It is not shown again.'})],
+  modal('Give '+p.name+' admin access',[field('Sign-in email','email',p.email||'','email'),field('Temporary password','password',pass),role,church,note,h('p',{className:'wide help',textContent:'Copy the temporary password before saving. Share it privately; it will not be shown again.'})],
     d=>api('/api/admins','POST',{name:p.name,email:d.email,password:d.password,assignments:grant(d.role,d.church)}));
 }
 function exportCsv(){
