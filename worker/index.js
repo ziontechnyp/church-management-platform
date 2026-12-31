@@ -98,7 +98,7 @@ if(adminPermRoute&&req.method==="PUT"){
  if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
  let target=await env.DB.prepare("SELECT user_id FROM admin_accounts WHERE user_id=?").bind(adminPermRoute[1]).first();if(!target)return out({error:"Small Admin not found"},404,h);
  let b=await req.json(),items=Array.isArray(b.assignments)?b.assignments:[];if(items.length>100)return out({error:"Too many assignments"},400,h);
- const validModules=new Set(["dashboard","members","groups","attendance","events","songs","verses","quizzes","tests","finance","reports","notifications","settings"]);
+ const validModules=new Set(["dashboard","members","groups","attendance","events","songs","quotes","verses","quizzes","tests","finance","reports","notifications","settings"]);
  for(const a of items){if(!a.church_id||!validModules.has(a.module_key))return out({error:"Each permission needs a valid church and module"},400,h);let ch=await env.DB.prepare("SELECT id FROM churches WHERE id=?").bind(a.church_id).first();if(!ch)return out({error:"A selected church does not exist"},400,h)}
  let old=await env.DB.prepare("SELECT * FROM admin_assignments WHERE user_id=?").bind(target.user_id).all();
  let stmts=[env.DB.prepare("DELETE FROM admin_assignments WHERE user_id=?").bind(target.user_id)];
@@ -156,6 +156,7 @@ groups:{table:"groups_data",fields:["church_id","name","description","leader_mem
 attendance:{table:"attendance_sessions",fields:["church_id","title","session_date","service_name"]},
 events:{table:"events",fields:["church_id","title","description","start_at","end_at","venue","status"]},
 songs:{table:"songs",fields:["church_id","title","language","lyrics","audio_url","video_url","status"]},
+quotes:{table:"quotes",fields:["church_id","quote_text","author","language","status"]},
 verses:{table:"daily_verses",fields:["church_id","verse_date","reference","text","language","status"]},
 quizzes:{table:"quizzes",fields:["church_id","title","description","status","starts_at","ends_at"]},
 finance:{table:"finance_entries",fields:["church_id","entry_type","category","amount_minor","currency","entry_date","description"]},
@@ -164,6 +165,7 @@ approvals:{table:"approvals",fields:["church_id","request_type","request_id","re
 transfers:{table:"member_transfers",fields:["member_id","from_church_id","to_church_id","reason"]},
 assignments:{table:"admin_assignments",fields:["user_id","church_id","module_key","can_view","can_create","can_edit","can_delete"]}
 };
+const sheetsModuleTables={events:"Events",songs:"Songs",quotes:"Quotes"};
 let mm=p.match(/^\/api\/modules\/([a-z]+)$/);
 if(mm&&moduleDefs[mm[1]]){
  const def=moduleDefs[mm[1]];
@@ -178,6 +180,10 @@ if(mm&&moduleDefs[mm[1]]){
  }
  if(req.method==="GET"){
   let rows,requested=url.searchParams.get("church_id");
+  if(sheetsModuleTables[mm[1]]){
+   if(!sheetsEnabled(env))return out({error:"Google Sheets storage is not enabled yet"},503,h);
+   try{const filters=requested&&requested!=="*"?{church_id:requested}:{};const d=await sheetsCall(env,"list",{table:sheetsModuleTables[mm[1]],filters,limit:200,sort_by:"created_at",direction:"desc"});return out({items:d.items||[]},200,h)}catch(err){return out({error:err.message||"Google Sheets storage unavailable"},503,h)}
+  }
   if(mm[1]==="transfers"){
    if(u.role==="MAIN_ADMIN"&&requested&&requested!=="*")rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE from_church_id=? OR to_church_id=? ORDER BY created_at DESC LIMIT 200").bind(requested,requested).all();
    else if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
@@ -188,6 +194,15 @@ if(mm&&moduleDefs[mm[1]]){
   return out({items:rows.results},200,h);
  }
  if(req.method==="POST"){
+  if(sheetsModuleTables[mm[1]]){
+   if(!sheetsEnabled(env))return out({error:"Google Sheets storage is not enabled yet"},503,h);
+   let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
+   if(!keys.length)return out({error:"Enter module data"},400,h);
+   if(mm[1]==="events"&&!b.church_id)return out({error:"Select a church"},400,h);
+   let id=uid(),record={id};for(const key of keys)record[key]=b[key]===""?null:b[key];
+   if(mm[1]==="events"||mm[1]==="quotes")record.created_by=u.id;
+   try{await sheetsCall(env,"create",{table:sheetsModuleTables[mm[1]],record});await audit(env,u,"CREATE",mm[1],id,{module:mm[1]},ip);return out({ok:true,id},201,h)}catch(err){return out({error:err.message||"Record could not be saved"},400,h)}
+  }
   if(["members","attendance","transfers","assignments","approvals"].includes(mm[1]))return out({error:"Use the dedicated management workflow for this module"},400,h);
   let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
   if(!keys.length)return out({error:"Enter module data"},400,h);
@@ -206,11 +221,12 @@ let moduleRecordRoute=p.match(/^\/api\/modules\/([a-z]+)\/([0-9a-f-]+)$/i);
 if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
  const key=moduleRecordRoute[1],def=moduleDefs[key];
  if(["members","attendance","transfers","assignments","approvals"].includes(key))return out({error:"Use the dedicated management workflow for this module"},400,h);
- let old=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE id=?").bind(moduleRecordRoute[2]).first();if(!old)return out({error:"Record not found"},404,h);
+ let old;if(sheetsModuleTables[key]){if(!sheetsEnabled(env))return out({error:"Google Sheets storage is not enabled yet"},503,h);try{old=(await sheetsCall(env,"get",{table:sheetsModuleTables[key],id:moduleRecordRoute[2]})).item}catch(err){return out({error:err.message||"Google Sheets storage unavailable"},503,h)}}else old=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE id=?").bind(moduleRecordRoute[2]).first();if(!old)return out({error:"Record not found"},404,h);
  if(u.role!=="MAIN_ADMIN"){let permission=await env.DB.prepare("SELECT can_edit FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,old.church_id,key).first();if(!permission?.can_edit)return out({error:"You cannot edit this module record"},403,h)}
  let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
  if(!keys.length)return out({error:"No editable fields supplied"},400,h);
  if(b.church_id&&b.church_id!==old.church_id)return out({error:"Moving records between churches is not allowed here"},400,h);
+ if(sheetsModuleTables[key]){const record={};for(const k of keys)record[k]=b[k]===""?null:b[k];try{await sheetsCall(env,"update",{table:sheetsModuleTables[key],id:old.id,record});await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)}catch(err){return out({error:err.message||"Record could not be updated"},400,h)}}
  let vals=keys.map(k=>b[k]===""?null:k==="amount_minor"||k.startsWith("can_")?Number(b[k]):b[k]);
  try{await env.DB.prepare("UPDATE "+def.table+" SET "+keys.map(k=>k+"=?").join(",")+" WHERE id=?").bind(...vals,old.id).run()}catch{return out({error:"Record could not be updated. Check required fields."},400,h)}
  await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)
