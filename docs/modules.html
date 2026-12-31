@@ -250,7 +250,8 @@ function canSeeModule(key){
 }
 function canCreateCurrent(){
  if(me?.role==='MAIN_ADMIN')return true;
- return !!permissionFor(current).can_create;
+ const churchId=current==='notifications'?($('entry')?.elements?.church_id?.value||activeChurchId()):activeChurchId();
+ return !!permissionFor(current,churchId).can_create;
 }
 function setOptions(select,items,placeholder){
  select.replaceChildren();
@@ -393,7 +394,7 @@ function renderForm(){
  $('entry').append(addField({key:'church_id',label:def.churchRequired?'Church for this record':'Church (optional)',type:'church',required:!!def.churchRequired,help:def.churchRequired?'Choose the church this record belongs to.':'Choose All churches to share this record across every church, or select one church.'}));
  for(const f of def.fields)$('entry').append(addField(f));
  if(current==='quizzes'){$('entry').elements.activity_type.addEventListener('change',updateQuizFields);updateQuizFields();}
- if(current==='notifications'){$('entry').elements.target_screen.addEventListener('change',loadNotificationTargets);$('entry').elements.church_id.addEventListener('change',loadNotificationTargets);loadNotificationTargets();}
+ if(current==='notifications'){$('entry').elements.target_screen.addEventListener('change',loadNotificationTargets);$('entry').elements.church_id.addEventListener('change',()=>{loadNotificationTargets();$('save').hidden=!canCreateCurrent();});loadNotificationTargets();}
  if(current==='finance')loadFinanceEvents().catch(e=>formMessage('Could not load events: '+e.message,'error'));
  $('formHeading').textContent=editingRecord?'Edit '+def.label:(current==='notifications'?'Send a push notification':'Add a record');
  $('formHelp').textContent=editingRecord?'Update the details and save your changes.':def.help;
