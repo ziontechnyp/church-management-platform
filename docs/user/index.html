@@ -45,7 +45,7 @@ async function ensurePushMessaging(){
  if(pushMessaging)return pushMessaging;
  const cfgResponse=await fetch(API+"/api/public/push-config",{headers:{Accept:"application/json"}});
  const cfg=await cfgResponse.json().catch(()=>({}));
- if(!cfg.clientConfigured)throw new Error("Firebase Web Push is not configured yet. The Main Admin must finish the Firebase setup in Cloudflare.");
+ if(!cfg.configured)throw new Error("Firebase Web Push is not fully configured yet. The Main Admin must finish the Firebase web-app, VAPID and sender setup in Cloudflare.");
  await loadExternalScript("https://www.gstatic.com/firebasejs/13.0.0/firebase-app-compat.js");
  await loadExternalScript("https://www.gstatic.com/firebasejs/13.0.0/firebase-messaging-compat.js");
  if(!firebase.apps.length)firebase.initializeApp(cfg.firebase);
@@ -59,13 +59,6 @@ async function registerPushForChurch(){
  const swRegistration=await navigator.serviceWorker.register("sw.js");
  await navigator.serviceWorker.ready;
  pushRegistration=swRegistration;
- if(swRegistration.active){
-  await new Promise(resolve=>{
-   const channel=new MessageChannel(),timer=setTimeout(resolve,3500);
-   channel.port1.onmessage=()=>{clearTimeout(timer);resolve();};
-   swRegistration.active.postMessage({type:"ZION_INIT_FCM"},[channel.port2]);
-  });
- }
  const cfgResponse=await fetch(API+"/api/public/push-config");
  const cfg=await cfgResponse.json();
  const deviceToken=await messaging.getToken({vapidKey:cfg.vapidKey,serviceWorkerRegistration:swRegistration});
