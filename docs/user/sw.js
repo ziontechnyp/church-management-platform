@@ -15,8 +15,10 @@ self.addEventListener("notificationclick",event=>{
  catch{url=new URL("https://ziontechnyp.github.io/church-management-platform/user/");}
  event.waitUntil((async()=>{
   const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+  const userRoot="/church-management-platform/user/";
   for(const client of windows){
-   if(new URL(client.url).origin===url.origin){
+   const clientUrl=new URL(client.url);
+   if(clientUrl.origin===url.origin&&clientUrl.pathname.startsWith(userRoot)){
     try{await client.navigate(url.href);}catch{}
     return client.focus();
    }
