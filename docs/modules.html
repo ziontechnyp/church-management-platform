@@ -440,7 +440,7 @@ async function saveRecord(){
  }
  if(data.amount_minor!==undefined)data.amount_minor=Number(data.amount_minor);
  if(current==='quizzes'){
-  const activity={activity_type:data.activity_type||'MCQ',question_text:data.question_text||'',answer_options:(data.answer_options||'').split('\\n').map(x=>x.trim()).filter(Boolean),correct_answer:data.correct_answer||'',game_style:data.game_style||''};
+  const activity={activity_type:data.activity_type||'MCQ',question_text:data.question_text||'',answer_options:(data.answer_options||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean),correct_answer:data.correct_answer||'',game_style:data.game_style||''};
   data.description=JSON.stringify({instructions:data.description||'',activity});
   delete data.activity_type;delete data.question_text;delete data.answer_options;delete data.correct_answer;delete data.game_style;
  }
@@ -448,6 +448,7 @@ async function saveRecord(){
  try{
   const url=editingRecord?'/api/modules/'+current+'/'+editingRecord.id:'/api/modules/'+current;
   if(!editingRecord&&scope==='*'&&me.role==='MAIN_ADMIN'){
+   if(!confirm('Create this record for all '+churches.length+' churches?'))return;
    for(const church of churches){await api(url,{method:'POST',body:JSON.stringify({...data,church_id:church.id})});}
   }else{await api(url,{method:editingRecord?'PATCH':'POST',body:JSON.stringify(data)});}
   formMessage(editingRecord?'Changes saved successfully.':scope==='*'&&me.role==='MAIN_ADMIN'?'Record created for all '+churches.length+' churches.':'Record saved successfully.','success');
