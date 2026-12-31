@@ -50,6 +50,9 @@ jobs:
       - name: Sync native plugins and app files
         run: npx cap sync android
 
+      - name: Keep AndroidX Core compatible with stable API 36 SDK
+        run: sed -i "s/androidxCoreVersion = '1.19.1'/androidxCoreVersion = '1.17.0'/" android/variables.gradle
+
       - name: Commit generated Android project
         run: |
           git config user.name "github-actions[bot]"
