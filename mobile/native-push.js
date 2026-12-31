@@ -117,6 +117,52 @@ async function enable(options = {}) {
   return saved;
 }
 
+function localNotificationId(value) {
+  let hash = 2166136261;
+  for (const character of String(value || "")) {
+    hash ^= character.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % 2147483646 + 1;
+}
+
+async function scheduleEventReminder(options = {}) {
+  if (!native) throw new Error("Event reminders are available in the installed Zion Church app.");
+  const eventId = String(options.eventId || "");
+  const startAt = new Date(options.startAt || "");
+  if (!eventId || Number.isNaN(startAt.getTime())) throw new Error("This event does not have a valid start time.");
+  if (startAt.getTime() <= Date.now()) throw new Error("This event has already started.");
+  const permission = await LocalNotifications.checkPermissions();
+  if (permission.display !== "granted") {
+    const requested = await LocalNotifications.requestPermissions();
+    if (requested.display !== "granted") throw new Error("Notification permission was not granted for event reminders.");
+  }
+  const reminderAt = new Date(Math.max(Date.now() + 5000, startAt.getTime() - 30 * 60 * 1000));
+  const link = new URL("https://ziontechnyp.github.io/church-management-platform/user/");
+  if (options.churchId) link.searchParams.set("church_id", String(options.churchId));
+  link.searchParams.set("tab", "events");
+  link.searchParams.set("item_id", eventId);
+  const when = startAt.toLocaleString();
+  await LocalNotifications.schedule({
+    notifications: [{
+      id: localNotificationId(eventId),
+      title: "Coming up: " + String(options.title || "Church event"),
+      body: "Starts at " + when + (options.venue ? " · " + String(options.venue) : ""),
+      channelId: "zion_announcements",
+      schedule: { at: reminderAt },
+      sound: "default",
+      extra: { link: link.href, eventId }
+    }]
+  });
+  return { ok: true, reminderAt: reminderAt.toISOString() };
+}
+
+async function cancelEventReminder(eventId) {
+  if (!native) return { ok: false, reason: "not_native" };
+  await LocalNotifications.cancel({ notifications: [{ id: localNotificationId(eventId) }] });
+  return { ok: true };
+}
+
 async function disable() {
   if (!native) return { ok: false, reason: "not_native" };
   if (cachedToken && currentApi) {
@@ -203,5 +249,7 @@ window.ZionNativePush = {
   isEnabled: () => Boolean(cachedToken),
   refresh,
   openExternal,
-  share: shareContent
+  share: shareContent,
+  scheduleEventReminder,
+  cancelEventReminder
 };
