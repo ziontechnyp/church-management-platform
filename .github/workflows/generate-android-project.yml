@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/generate-android-project.yml"
+      - "package.json"
+      - "capacitor.config.ts"
+      - "mobile/**"
+      - "assets/**"
   workflow_dispatch:
 
 permissions:
