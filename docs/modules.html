@@ -330,21 +330,23 @@ function addField(field){
 }
 function renderForm(){
  const def=defs[current];$('entry').replaceChildren();
+ $('entry').append(addField({key:'church_id',label:def.churchRequired?'Church for this record':'Church (optional)',type:'church',required:!!def.churchRequired,help:def.churchRequired?'Choose the church this record belongs to.':'Leave as shared across all churches, or choose one church.'}));
  for(const f of def.fields)$('entry').append(addField(f));
- $('formHeading').textContent=editingRecord?'Edit '+def.label:'Add '+def.label;
+ $('formHeading').textContent=editingRecord?'Edit '+def.label:'Add a record';
  $('formHelp').textContent=editingRecord?'Update the details and save your changes.':def.help;
  $('formMode').textContent=editingRecord?'EDIT':'NEW';
- $('save').hidden=!canCreateCurrent()||!!(editingRecord&&!permissionFor(current,editingRecord.church_id).can_edit&&me.role!=='MAIN_ADMIN');
- $('save').textContent=editingRecord?'Save changes':'Save '+def.label;
+ const canSave=editingRecord?(me.role==='MAIN_ADMIN'||!!permissionFor(current,editingRecord.church_id).can_edit):canCreateCurrent();
+ $('save').hidden=!canSave;
+ $('save').textContent=editingRecord?'Save changes':'Save record';
  $('cancelEdit').hidden=!editingRecord;
  $('scopeNote').textContent=(activeChurchId()==='*'?'All churches are selected. Choose a church in the form when this record belongs to one church.':'New records will be saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'the selected church')+'.');
  formMessage('');
  if(editingRecord){
   for(const field of def.fields){
-   if(field.key==='church_id'||editingRecord[field.key]===undefined)continue;
    const element=$('entry').elements[field.key];if(!element)continue;
-   if(field.key==='amount_rupees')element.value=(Number(editingRecord.amount_minor||0)/100).toFixed(2);
-   else element.value=editingRecord[field.key]??'';
+   if(field.key==='amount_rupees'){element.value=(Number(editingRecord.amount_minor||0)/100).toFixed(2);continue;}
+   if(editingRecord[field.key]===undefined)continue;
+   element.value=editingRecord[field.key]??'';
   }
   const churchInput=$('entry').elements.church_id;if(churchInput)churchInput.value=editingRecord.church_id||'';
  }
