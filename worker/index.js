@@ -254,6 +254,16 @@ transfers:{table:"member_transfers",fields:["member_id","from_church_id","to_chu
 assignments:{table:"admin_assignments",fields:["user_id","church_id","module_key","can_view","can_create","can_edit","can_delete"]}
 };
 const sheetsModuleTables={events:"Events",songs:"Songs",quotes:"Quotes"};
+if(p==="/api/finance/events"&&req.method==="GET"){
+ const churchId=url.searchParams.get("church_id")||"";
+ if(!churchId)return out({error:"Choose a church to load its events"},400,h);
+ if(u.role!=="MAIN_ADMIN"){
+  const perm=await env.DB.prepare("SELECT can_view,can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='finance'").bind(u.id,churchId).first();
+  if(!perm||!(perm.can_view||perm.can_create))return out({error:"Access denied for this church's finance records"},403,h);
+ }
+ const rows=await env.DB.prepare("SELECT id,title,start_at FROM events WHERE church_id=? AND status IN ('PUBLISHED','DRAFT','ACTIVE') ORDER BY start_at DESC LIMIT 200").bind(churchId).all();
+ return out({items:rows.results||[]},200,h);
+}
 let mm=p.match(/^\/api\/modules\/([a-z]+)$/);
 if(mm&&moduleDefs[mm[1]]){
  const def=moduleDefs[mm[1]];
