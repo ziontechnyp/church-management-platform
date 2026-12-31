@@ -117,7 +117,8 @@ $("search").addEventListener("input",e=>{query=e.target.value.trim();clearTimeou
 $("refresh").addEventListener("click",loadContent);
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;$("installBtn").classList.remove("hide")});
 $("installBtn").addEventListener("click",async()=>{if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$("installBtn").classList.add("hide")});
-$("enableNotificationsBtn").addEventListener("click",enableNotifications);\nif("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+$("enableNotificationsBtn").addEventListener("click",enableNotifications);
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 $("year").textContent=new Date().getFullYear();
 loadChurches().catch(e=>empty("Cannot connect to Zion Platform",e.message));
 </script>
