@@ -13,6 +13,18 @@ const config: CapacitorConfig = {
   plugins: {
     FirebaseMessaging: {
       presentationOptions: ["alert", "badge", "sound"]
+    },
+    StatusBar: {
+      style: "LIGHT",
+      backgroundColor: "#142d36",
+      overlaysWebView: false
+    },
+    SplashScreen: {
+      launchShowDuration: 1100,
+      launchAutoHide: true,
+      backgroundColor: "#f5f7f3",
+      showSpinner: false,
+      androidScaleType: "CENTER_INSIDE"
     }
   }
 };
