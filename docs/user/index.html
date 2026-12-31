@@ -169,6 +169,30 @@ else{card.append(el("h3","",item.title||"Church event"));if(item.description)car
 const actions=el("div","card-actions"),save=el("button","card-action",isSaved(item,type)?"Saved":"Save"),share=el("button","card-action","Share");
 save.type="button";save.setAttribute("aria-pressed",String(isSaved(item,type)));
 save.addEventListener("click",()=>toggleSavedItem(item,type,save));
+if(type==="events"&&item.start_at&&item.id){
+ const reminderKey=activeChurch+":"+item.id;
+ const reminderIds=readCache("zion:event-reminders")||[];
+ const reminder=el("button","card-action",reminderIds.includes(reminderKey)?"Reminder set":"Remind me");
+ reminder.type="button";reminder.setAttribute("aria-pressed",String(reminderIds.includes(reminderKey)));
+ reminder.addEventListener("click",async()=>{
+  try{
+   if(!window.ZionNativePush?.isNative())throw new Error("Event reminders are available in the installed Zion Church app.");
+   const ids=readCache("zion:event-reminders")||[];
+   if(ids.includes(reminderKey)){
+    await window.ZionNativePush.cancelEventReminder(item.id);
+    writeCache("zion:event-reminders",ids.filter(x=>x!==reminderKey));
+    reminder.textContent="Remind me";reminder.setAttribute("aria-pressed","false");
+    $("notice").textContent="Event reminder cancelled.";
+   }else{
+    await window.ZionNativePush.scheduleEventReminder({eventId:item.id,churchId:activeChurch,title:item.title,startAt:item.start_at,venue:item.venue});
+    writeCache("zion:event-reminders",[...ids,reminderKey]);
+    reminder.textContent="Reminder set";reminder.setAttribute("aria-pressed","true");
+    $("notice").textContent="Reminder scheduled for 30 minutes before this event. You can cancel it here.";
+   }
+  }catch(error){$("notice").textContent=error.message||"Could not update this event reminder."}
+ });
+ actions.append(reminder);
+}
 share.type="button";
 share.addEventListener("click",async()=>{
  const title=item.title||item.quote_text||"Zion Church";
