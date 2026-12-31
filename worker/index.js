@@ -227,7 +227,7 @@ if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
  let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
  if(!keys.length)return out({error:"No editable fields supplied"},400,h);
  if(b.church_id&&b.church_id!==old.church_id)return out({error:"Moving records between churches is not allowed here"},400,h);
- if(sheetsModuleTables[key]){const record={};for(const k of keys)record[k]=b[k]===""?null:b[k];try{await sheetsCall(env,"update",{table:sheetsModuleTables[key],id:old.id,record});await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)}catch(err){return out({error:err.message||"Record could not be updated"},400,h)}}
+ if(sheetsModuleTables[key]&&sheetsEnabled(env)){const record={};for(const k of keys)record[k]=b[k]===""?null:b[k];try{await sheetsCall(env,"update",{table:sheetsModuleTables[key],id:old.id,record});await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)}catch(err){return out({error:err.message||"Record could not be updated"},400,h)}}
  let vals=keys.map(k=>b[k]===""?null:k==="amount_minor"||k.startsWith("can_")?Number(b[k]):b[k]);
  try{await env.DB.prepare("UPDATE "+def.table+" SET "+keys.map(k=>k+"=?").join(",")+" WHERE id=?").bind(...vals,old.id).run()}catch{return out({error:"Record could not be updated. Check required fields."},400,h)}
  await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)
