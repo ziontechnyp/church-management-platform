@@ -22,4 +22,4 @@ $('newSession').addEventListener('submit',async e=>{e.preventDefault();const dat
 $('save').onclick=async()=>{if(!currentSession)return;const records=[...document.querySelectorAll('[data-member]')].filter(x=>x.value).map(x=>({member_id:x.dataset.member,status:x.value,reason:document.querySelector('[data-reason="'+x.dataset.member+'"]').value}));if(!records.length){say('Choose at least one attendance status.');return}try{const d=await api('/api/attendance/'+currentSession.id+'/records',{method:'POST',body:JSON.stringify({records})});say('Attendance saved for '+d.saved+' members.');await loadSessions();$('sessions').value=currentSession.id;await loadRecords()}catch(err){say(err.message)}};
 $('church').onchange=()=>loadSessions().catch(e=>say(e.message));$('sessions').onchange=()=>loadRecords().catch(e=>say(e.message));$('reload').onclick=()=>loadSessions().catch(e=>say(e.message));$('logout').onclick=async()=>{try{await api('/api/logout',{method:'POST'})}catch{}sessionStorage.removeItem('cmp_session');location.href='index.html'};
 init().catch(e=>say(e.message));
-</script></body></html></body></html>
+</script></body></html>
