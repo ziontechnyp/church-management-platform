@@ -118,8 +118,8 @@ function handlePushDestination(payload){
  try{
   const target=new URL(link),params=new URLSearchParams(location.search);
   const churchId=target.searchParams.get("church_id"),tab=target.searchParams.get("tab"),item=target.searchParams.get("item_id");
-  if(churchId&&churches.some(c=>c.id===churchId)){activeChurch=churchId;$("churchSelect").value=churchId;params.set("church_id",churchId)}
-  if(tab&&copy[tab]){activeTab=tab;params.set("tab",tab)}
+  if(churchId){params.set("church_id",churchId);if(churches.some(c=>c.id===churchId)){activeChurch=churchId;$("churchSelect").value=churchId}}
+  if(tab&&copy[tab]){activeTab=tab;params.set("tab",tab)}else{activeTab="songs";params.delete("tab")}
   if(item)params.set("item_id",item);else params.delete("item_id");
   query="";$("search").value="";
   history.replaceState({},"",location.pathname+(params.toString()?"?"+params.toString():""));
