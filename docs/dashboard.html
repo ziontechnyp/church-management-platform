@@ -11,7 +11,24 @@
  <a href="approvals.html" data-nav="approvals.html"><span class="nav-icon">◷</span>Requests & approvals</a>
  <div id="navlinks" class="nav-extra"></div>
  <div class="nav-bottom"><a href="user/" target="_blank" rel="noopener"><span class="nav-icon">↗</span>Preview user app</a></div>
-</aside><main class="main"><header><b>Admin workspace</b><button id="out">Sign out</button></header><section class="content"><h1>Church network overview</h1><p class="muted" id="welcome">Main Admin dashboard</p><p id="err" class="error" role="alert"></p><div class="cards"><article class="card">Churches<div class="metric" id="total">—</div></article><article class="card">Active churches<div class="metric" id="active">—</div></article><article class="card">Members<div class="metric" id="members">—</div></article><article class="card">Small Admins<div class="metric" id="admins">—</div></article></div><article class="card" style="margin-top:18px"><h2>Quick actions</h2><p><a href="churches.html">Manage churches</a> · <a href="admins.html">Create Small Admin / permissions</a> · <a href="modules.html">Open module workspace</a> · <a href="user/" target="_blank" rel="noopener">Preview user app</a></p></article><article class="card" style="margin-top:18px"><h2>Recent activity</h2><div id="activity">Loading…</div></article></section></main></div><script>
+</aside><main class="main"><header><b>Admin workspace</b><button id="out">Sign out</button></header><section class="content">
+<div class="page-head"><div><div class="eyebrow">MAIN ADMIN WORKSPACE</div><h1>Church network overview</h1><p id="welcome">A clear view of your churches, people and administration.</p></div><a class="action-link" href="churches.html">＋ Add a church</a></div>
+<p id="err" class="error" role="alert"></p>
+<div class="cards">
+ <article class="card stat-card"><div class="stat-label">Total churches</div><div class="metric" id="total">—</div></article>
+ <article class="card stat-card"><div class="stat-label">Active churches</div><div class="metric" id="active">—</div></article>
+ <article class="card stat-card"><div class="stat-label">Members</div><div class="metric" id="members">—</div></article>
+ <article class="card stat-card"><div class="stat-label">Small Admins</div><div class="metric" id="admins">—</div></article>
+</div>
+<div class="eyebrow">QUICK ACCESS</div>
+<div class="quick-grid">
+ <a class="quick-action" href="churches.html"><span class="quick-num">01</span><span><b>Church directory</b><small>Add or update churches and their details.</small></span><span class="quick-arrow">→</span></a>
+ <a class="quick-action" href="members.html"><span class="quick-num">02</span><span><b>People directory</b><small>Find members and maintain records.</small></span><span class="quick-arrow">→</span></a>
+ <a class="quick-action" href="admins.html"><span class="quick-num">03</span><span><b>Admin roles</b><small>Assign a person a role and church scope.</small></span><span class="quick-arrow">→</span></a>
+ <a class="quick-action" href="modules.html"><span class="quick-num">04</span><span><b>Church content</b><small>Manage events, songs, quotes and more.</small></span><span class="quick-arrow">→</span></a>
+</div>
+<article class="card"><h2>Recent activity</h2><p class="muted">Latest changes across your church network.</p><div id="activity">Loading…</div></article>
+</section></main></div><script>
 const sessionToken=sessionStorage.getItem('cmp_session');
 const $=id=>document.getElementById(id);
 if(!sessionToken) location.href='index.html';
