@@ -1,4 +1,9 @@
 import { Capacitor } from "@capacitor/core";
+import { App } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
+import { Share } from "@capacitor/share";
+import { StatusBar, Style } from "@capacitor/status-bar";
+import { SplashScreen } from "@capacitor/splash-screen";
 import { FirebaseMessaging } from "@capacitor-firebase/messaging";
 import { LocalNotifications } from "@capacitor/local-notifications";
 
@@ -137,12 +142,66 @@ async function refresh(options = {}) {
   return enable({ ...options, requestPermission: false });
 }
 
-if (native) setupListeners().catch(error => console.error("Native push listeners could not start.", error));
+async function initializeNativeExperience() {
+  if (!native) return;
+  try {
+    await StatusBar.setStyle({ style: Style.Light });
+    if (Capacitor.getPlatform() === "android") {
+      await StatusBar.setBackgroundColor({ color: "#142d36" });
+    }
+  } catch (error) {
+    console.warn("Native status bar setup could not be applied.", error);
+  }
+  try { await SplashScreen.hide(); } catch (error) {
+    console.warn("Splash screen was already hidden.", error);
+  }
+  try {
+    await App.addListener("backButton", ({ canGoBack }) => {
+      if (canGoBack) window.history.back();
+      else App.exitApp();
+    });
+  } catch (error) {
+    console.warn("Native back-button listener could not be registered.", error);
+  }
+}
+
+async function openExternal(url) {
+  const safe = new URL(String(url || ""));
+  if (safe.protocol !== "https:" && safe.protocol !== "http:") {
+    throw new Error("Only secure web links can be opened.");
+  }
+  if (native) return Browser.open({ url: safe.href });
+  window.open(safe.href, "_blank", "noopener,noreferrer");
+  return { ok: true };
+}
+
+async function shareContent(options = {}) {
+  const payload = {
+    title: String(options.title || "Zion Church"),
+    text: String(options.text || ""),
+    url: String(options.url || "")
+  };
+  if (native) return Share.share(payload);
+  if (navigator.share) return navigator.share(payload);
+  const copyText = [payload.text, payload.url].filter(Boolean).join("\n");
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(copyText);
+    return { ok: true, copied: true };
+  }
+  throw new Error("Sharing is not supported by this browser.");
+}
+
+if (native) {
+  setupListeners().catch(error => console.error("Native push listeners could not start.", error));
+  initializeNativeExperience().catch(error => console.error("Native app setup failed.", error));
+}
 
 window.ZionNativePush = {
   isNative: () => native,
   enable,
   disable,
   isEnabled: () => Boolean(cachedToken),
-  refresh
+  refresh,
+  openExternal,
+  share: shareContent
 };
