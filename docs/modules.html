@@ -147,6 +147,25 @@ const defs={
   ],
   columns:[['title','Song title'],['language','Language'],['status','Visibility']]
  },
+ media:{
+   label:'Audiobooks & videos',category:'Faith & media',icon:'▶',
+   description:'Publish audiobook episodes, sermons, teaching videos and other church media.',
+   help:'Choose whether this is an audiobook or video, add its title and paste a playable media URL or external link.',
+   churchRequired:false,
+   fields:[
+    {key:'title',label:'Media title',required:true,placeholder:'e.g. The Life of Jesus — Chapter 1'},
+    {key:'media_type',label:'Media type',type:'select',required:true,options:[['AUDIOBOOK','Audiobook / audio teaching'],['VIDEO','Video / sermon']]},
+    {key:'description',label:'Description',type:'textarea',wide:true,placeholder:'Describe this audio or video.'},
+    {key:'author',label:'Speaker / author',placeholder:'e.g. Pastor name'},
+    {key:'language',label:'Language',type:'select',options:[['Telugu','Telugu'],['English','English'],['Hindi','Hindi'],['Tamil','Tamil'],['Kannada','Kannada'],['Malayalam','Malayalam'],['Other','Other']]},
+    {key:'cover_image_url',label:'Cover image URL (optional)',type:'url',placeholder:'https://…'},
+    {key:'media_url',label:'Playable audio / video URL',type:'url',placeholder:'https://…',help:'Use a direct audio/video URL when available.'},
+    {key:'external_url',label:'External link (optional)',type:'url',placeholder:'https://…',help:'Use for YouTube or a supported external player.'},
+    {key:'duration_seconds',label:'Duration in seconds (optional)',type:'number',min:'0',step:'1',placeholder:'e.g. 1800'},
+    {key:'status',label:'Visibility',type:'select',options:[['DRAFT','Draft — only admins can see it'],['PUBLISHED','Published — visible in the user app'],['ARCHIVED','Archived']]}
+   ],
+   columns:[['title','Media title'],['media_type','Type'],['language','Language'],['status','Visibility']]
+  },
  quotes:{
   label:'Quotes & encouragement',category:'Faith & media',icon:'❝',
   description:'Save Bible-based encouragement, inspirational messages and short quotes.',
@@ -185,7 +204,7 @@ const defs={
    {key:'description',label:'Instructions for members',type:'textarea',wide:true,placeholder:'Explain how to participate and any rules.'},
    {key:'question_text',label:'Question or game instruction',type:'textarea',required:true,wide:true,placeholder:'Type your question here.'},
    {key:'answer_options',label:'Answer choices (one per line)',type:'textarea',wide:true,showWhen:'MCQ',placeholder:'Example:\nA. First answer\nB. Second answer\nC. Third answer\nD. Fourth answer',help:'For MCQ only: type each choice on a new line. Add at least two choices.'},
-   {key:'correct_answer',label:'Correct answer (MCQ) or sample answer (text)',type:'textarea',wide:true,placeholder:'Write the answer used to check responses.',help:'For MCQ, enter the exact correct choice. For written questions, enter a suggested answer.',showWhen:'ANSWER'},
+   {key:'correct_answer',label:'Correct answer / expected response',type:'textarea',required:true,wide:true,placeholder:'Enter the exact correct choice or expected response.',help:'Required for MCQ, written-answer and game activities. This answer is never sent to the public app.'},
    {key:'game_style',label:'Choose the game',type:'select',options:[['TRUE_FALSE','True or False'],['WORD_SCRAMBLE','Word scramble'],['MATCHING','Match the pairs']],help:'Choose the simple game members will play.',showWhen:'GAME'},
    {key:'starts_at',label:'Start date and time',type:'datetime-local'},
    {key:'ends_at',label:'End date and time',type:'datetime-local'},
@@ -209,6 +228,20 @@ const defs={
   ],
   columns:[['entry_type','Type'],['category','Category'],['amount_minor','Amount'],['entry_date','Date'],['event_title','Related event']]
  },
+ prayer_requests:{
+   label:'Prayer requests',category:'Member activities',icon:'🙏',
+   description:'Review prayer requests submitted privately by people using the Zion Church app.',
+   help:'Review each request, update its status and add an internal review note. Private requests are not published to app users.',
+   churchRequired:true,
+   fields:[
+    {key:'display_name',label:'Name (optional)',placeholder:'Name supplied by the person'},
+    {key:'request_text',label:'Prayer request',type:'textarea',required:true,wide:true,placeholder:'Prayer request text'},
+    {key:'is_private',label:'Keep private',type:'select',options:[['1','Private — church team only'],['0','May be shared by the church']]},
+    {key:'status',label:'Review status',type:'select',options:[['PENDING','Pending review'],['APPROVED','Approved'],['ARCHIVED','Archived']]},
+    {key:'review_note',label:'Internal review note',type:'textarea',wide:true,placeholder:'Internal note — not visible to the requester'}
+   ],
+   columns:[['display_name','Name'],['request_text','Prayer request'],['is_private','Privacy'],['status','Status'],['created_at','Submitted']]
+  },
  notifications:{
   label:'Push notifications',category:'Member activities',icon:'✉',
   description:'Send a real device notification to people who enabled notifications for the selected church. Tapping it opens the screen or content you choose.',
@@ -226,8 +259,8 @@ const defs={
 
 const categories=[
  {label:'Church life',description:'Plan gatherings and organise groups.',keys:['events','groups']},
- {label:'Faith & media',description:'Prepare content to encourage and teach members.',keys:['songs','quotes','verses']},
- {label:'Member activities',description:'Create quizzes and prepare member announcements.',keys:['quizzes','notifications']},
+ {label:'Faith & media',description:'Prepare content to encourage and teach members.',keys:['songs','quotes','verses','media']},
+ {label:'Member activities',description:'Create quizzes and prepare member announcements.',keys:['quizzes','prayer_requests','notifications']},
  {label:'Church operations',description:'Keep a simple record of church finances.',keys:['finance']}
 ];
 
