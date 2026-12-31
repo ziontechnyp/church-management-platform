@@ -1,5 +1,5 @@
 {
-  "name": "Zion Church Community",
+  "name": "Zion Church",
   "short_name": "Zion",
   "description": "Church songs, encouragement and events",
   "start_url": "./",
@@ -14,5 +14,10 @@
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
+  ],
+  "id": "./",
+  "categories": [
+    "lifestyle",
+    "social"
   ]
 }
