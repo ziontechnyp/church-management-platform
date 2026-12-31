@@ -195,18 +195,19 @@ const defs={
  },
  finance:{
   label:'Finance records',category:'Church operations',icon:'₹',
-  description:'Record money received and expenses for the selected church.',
-  help:'Enter the amount in rupees. The platform converts it to paise when saving.',
+  description:'Record church income and expenses, and link each transaction to a specific event when needed.',
+  help:'Enter the amount in rupees. Choose an event if this transaction belongs to a particular programme. Leave it as general church finance otherwise.',
   churchRequired:true,
   fields:[
    {key:'entry_type',label:'Transaction type',type:'select',required:true,options:[['INCOME','Income — money received'],['EXPENSE','Expense — money spent']]},
    {key:'category',label:'Category',required:true,placeholder:'e.g. Offerings, Rent, Welfare'},
    {key:'amount_rupees',label:'Amount (₹)',type:'number',required:true,min:'0',step:'0.01',placeholder:'e.g. 1500.00'},
    {key:'entry_date',label:'Transaction date',type:'date',required:true},
+   {key:'event_id',label:'Related event (optional)',type:'select',options:[['','General church record — not linked to an event']],help:'Choose the church event this income or expense belongs to. Leave the default for regular church finance.'},
    {key:'currency',label:'Currency',type:'select',options:[['INR','Indian Rupee (₹)']],defaultValue:'INR'},
    {key:'description',label:'Notes',type:'textarea',wide:true,placeholder:'Add a short explanation (optional).'}
   ],
-  columns:[['entry_type','Type'],['category','Category'],['amount_minor','Amount'],['entry_date','Date']]
+  columns:[['entry_type','Type'],['category','Category'],['amount_minor','Amount'],['entry_date','Date'],['event_title','Related event']]
  },
  notifications:{
   label:'Notification requests',category:'Member activities',icon:'✉',
@@ -316,6 +317,7 @@ function addField(field){
   const opt=document.createElement('option');opt.value='';opt.textContent=field.required?'Choose a church':'No church selected';input.append(opt);
   for(const c of churches){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;input.append(o);}
   input.value=activeChurchId()==='*'?'':activeChurchId();
+  if(current==='finance')input.addEventListener('change',()=>loadFinanceEvents().catch(e=>formMessage('Could not load events: '+e.message,'error')));
  }else if(field.type==='select'){
   input=document.createElement('select');input.name=field.key;
   for(const [value,text] of field.options||[]){const o=document.createElement('option');o.value=value;o.textContent=text;input.append(o);}
@@ -334,6 +336,16 @@ function addField(field){
  if(field.help){const help=document.createElement('small');help.className='field-help';help.textContent=field.help;label.append(help);}
  return label;
 }
+async function loadFinanceEvents(){
+ const select=$('entry').elements.event_id;if(!select)return;
+ const selectedChurch=$('entry').elements.church_id?.value||activeChurchId();
+ const query=selectedChurch&&selectedChurch!=='*'?'?church_id='+encodeURIComponent(selectedChurch):'';
+ const d=await api('/api/modules/events'+query);
+ const keep=select.value;select.replaceChildren();
+ const general=document.createElement('option');general.value='';general.textContent='General church record — not linked to an event';select.append(general);
+ for(const event of d.items||[]){const o=document.createElement('option');o.value=event.id;o.textContent=(event.title||'Untitled event')+(event.start_at?' — '+new Date(event.start_at).toLocaleDateString():'');select.append(o);}
+ if(keep)select.value=keep;
+}
 function updateQuizFields(){
  const type=$('entry').elements.activity_type?.value||'MCQ';
  for(const label of $('entry').querySelectorAll('[data-show-when]')){
@@ -347,6 +359,7 @@ function renderForm(){
  $('entry').append(addField({key:'church_id',label:def.churchRequired?'Church for this record':'Church (optional)',type:'church',required:!!def.churchRequired,help:def.churchRequired?'Choose the church this record belongs to.':'Choose All churches to share this record across every church, or select one church.'}));
  for(const f of def.fields)$('entry').append(addField(f));
  if(current==='quizzes'){$('entry').elements.activity_type.addEventListener('change',updateQuizFields);updateQuizFields();}
+ if(current==='finance')loadFinanceEvents().catch(e=>formMessage('Could not load events: '+e.message,'error'));
  $('formHeading').textContent=editingRecord?'Edit '+def.label:'Add a record';
  $('formHelp').textContent=editingRecord?'Update the details and save your changes.':def.help;
  $('formMode').textContent=editingRecord?'EDIT':'NEW';
