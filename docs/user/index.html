@@ -23,7 +23,7 @@ main{padding:34px 0 60px}.hero{background:linear-gradient(115deg,#173f3d,#225f57
 <header><div class="shell headinner"><div class="brand"><img src="icon.svg" alt=""><div>Zion<small>Church community</small></div></div><div class="head-actions"><span class="status">● Connected</span><button id="enableNotificationsBtn" class="install">Enable notifications</button><button id="installBtn" class="install hide">Install app</button></div></div></header>
 <main class="shell">
 <section class="hero"><div><div class="eyebrow">Faith · Fellowship · Community</div><h1>A place to stay connected.</h1><p>Listen to songs, find words of encouragement and keep up with what is happening in your church.</p></div><div class="church-picker"><label for="churchSelect">Your church</label><select id="churchSelect" aria-label="Choose your church"><option>Loading churches…</option></select></div></section>
-<div class="toolbar"><nav class="tabs" role="tablist" aria-label="Content type"><button class="tab" data-tab="songs" role="tab" aria-selected="true">Songs</button><button class="tab" data-tab="quotes" role="tab" aria-selected="false">Encouragement</button><button class="tab" data-tab="events" role="tab" aria-selected="false">Events</button></nav><div class="searchbox"><input id="search" type="search" placeholder="Search this church…" aria-label="Search content"></div></div>
+<div class="toolbar"><nav class="tabs" role="tablist" aria-label="Content type"><button class="tab" data-tab="songs" role="tab" aria-selected="true">Songs</button><button class="tab" data-tab="quotes" role="tab" aria-selected="false">Encouragement</button><button class="tab" data-tab="events" role="tab" aria-selected="false">Events</button><button class="tab" data-tab="saved" role="tab" aria-selected="false">Saved</button></nav><div class="searchbox"><input id="search" type="search" placeholder="Search this church…" aria-label="Search content"></div></div>
 <div class="section-head"><div><h2 id="sectionTitle">Church songs</h2><p id="sectionSub">Songs and worship resources shared by your church.</p></div><button class="refresh" id="refresh">Refresh ↻</button></div>
 <section id="contentGrid" class="grid" aria-live="polite"><div class="empty"><strong>Connecting to your church</strong>Loading published content…</div></section>
 <p class="notice" id="notice">This user app shares published church content with the Zion Admin Platform. Member records and attendance are private and are not shown here.</p>
@@ -33,7 +33,7 @@ main{padding:34px 0 60px}.hero{background:linear-gradient(115deg,#173f3d,#225f57
 const API=(window.APP_CONFIG&&window.APP_CONFIG.API_BASE_URL)||"";
 const $=id=>document.getElementById(id);
 let activeChurch="",activeTab="songs",query="",churches=[],deferredInstall=null,requestSeq=0,pushMessaging=null,pushRegistration=null,pushMessageHandlerAttached=false;
-const copy={songs:["Church songs","Songs and worship resources shared by your church."],quotes:["Words of encouragement","Scripture-inspired thoughts and quotes for your day."],events:["Church events","Gatherings and events announced by your church."]};
+const copy={songs:["Church songs","Songs and worship resources shared by your church."],quotes:["Words of encouragement","Scripture-inspired thoughts and quotes for your day."],events:["Church events","Gatherings and events announced by your church."],saved:["Your saved library","Songs, encouragement and events saved privately on this device."]};
 const routeParams=new URLSearchParams(location.search);if(copy[routeParams.get("tab")])activeTab=routeParams.get("tab");
 async function loadExternalScript(src){
  return new Promise((resolve,reject)=>{
@@ -118,16 +118,58 @@ function safeUrl(value){try{const u=new URL(value);return ["https:","http:"].inc
 async function api(path){const r=await fetch(API+path,{headers:{Accept:"application/json"}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Unable to load content");return d}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function empty(title,detail){const box=el("div","empty");box.append(el("strong","",title),document.createTextNode(detail));$("contentGrid").replaceChildren(box)}
+function renderSaved(items){
+ const grid=$("contentGrid");grid.replaceChildren();
+ if(!items.length){empty("Nothing saved yet","Use Save on a song, encouragement message or event to keep it here on this device.");return}
+ for(const item of items){
+  const card=el("article","card"),top=el("div","card-top"),type=item.type||"songs";
+  top.append(el("span","tag",type==="songs"?"Song":type==="quotes"?"Encouragement":"Church event"));
+  const church=churches.find(c=>c.id===item.church_id);if(church)top.append(el("span","date",church.name));
+  card.append(top);
+  const heading=type==="quotes"?(item.quote_text||"Saved encouragement"):(item.title||"Saved item");
+  card.append(el("h3","",heading));
+  const detail=type==="songs"?item.lyrics:type==="quotes"?item.author? "— "+item.author:"":item.description;
+  if(detail)card.append(el("p","",detail));
+  if(type==="events"&&item.start_at){const d=new Date(item.start_at);if(!Number.isNaN(d.valueOf()))card.append(el("p","meta","When: "+d.toLocaleString()))}
+  const actions=el("div","card-actions"),open=el("button","card-action","Open"),remove=el("button","card-action","Remove");
+  open.type="button";remove.type="button";
+  open.addEventListener("click",()=>{
+   if(item.church_id&&churches.some(c=>c.id===item.church_id)){activeChurch=item.church_id;$("churchSelect").value=item.church_id;writeCache("zion:selected-church",activeChurch)}
+   activeTab=copy[type]?type:"songs";query="";$("search").value="";
+   const url=new URL(location.href);url.searchParams.set("church_id",activeChurch);url.searchParams.set("tab",activeTab);if(item.id)url.searchParams.set("item_id",item.id);history.replaceState({},"",url);
+   loadContent();
+  });
+  remove.addEventListener("click",()=>{
+   writeSavedItems(getSavedItems().filter(x=>savedKey(x,x.type,x.church_id)!==savedKey(item,type,item.church_id)));
+   renderSaved(getSavedItems());$("notice").textContent="Removed from your saved library.";
+  });
+  actions.append(open,remove);card.append(actions);grid.append(card);
+ }
+}
 function readCache(key){try{const raw=localStorage.getItem(key);return raw?JSON.parse(raw):null}catch{return null}}
 function writeCache(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
 function contentCacheKey(church,type,search){return "zion:user-content:"+church+":"+type+":"+(search||"")}
+function getSavedItems(){const items=readCache("zion:saved-items");return Array.isArray(items)?items:[]}
+function writeSavedItems(items){writeCache("zion:saved-items",items)}
+function savedKey(item,type,churchId){return [type,churchId,item.id||""].join(":")}
+function isSaved(item,type,churchId=activeChurch){return getSavedItems().some(x=>savedKey(x,x.type,x.church_id)===savedKey(item,type,churchId))}
+function toggleSavedItem(item,type,button){
+ if(!item.id){$("notice").textContent="This item cannot be saved yet.";return}
+ const items=getSavedItems(),key=savedKey(item,type,activeChurch),index=items.findIndex(x=>savedKey(x,x.type,x.church_id)===key);
+ if(index>=0){items.splice(index,1);button.textContent="Save";button.setAttribute("aria-pressed","false");$("notice").textContent="Removed from your saved library."}
+ else{items.unshift({...item,type,church_id:activeChurch,saved_at:new Date().toISOString()});button.textContent="Saved";button.setAttribute("aria-pressed","true");$("notice").textContent="Saved on this device. You can find it in the Saved section."}
+ writeSavedItems(items);
+}
 
 function render(items,type){const grid=$("contentGrid");grid.replaceChildren();if(!items.length){empty("Nothing published here yet","Your church administrators will add content here. Check again soon.");return}
 for(const item of items){const card=el("article","card"),top=el("div","card-top"),tag=el("span","tag",type==="songs"?(item.language||"Song"):type==="quotes"?(item.language||"Encouragement"):"Church event");top.append(tag);const dateVal=item.start_at||item.created_at;if(dateVal){const d=new Date(dateVal);if(!Number.isNaN(d.valueOf()))top.append(el("span","date",d.toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})))}card.append(top);
 if(type==="songs"){card.append(el("h3","",item.title||"Untitled song"));if(item.lyrics)card.append(el("p","",item.lyrics));const audio=safeUrl(item.audio_url),video=safeUrl(item.video_url);if(audio){const a=el("audio");a.controls=true;a.preload="none";a.src=audio;card.append(a)}const links=el("div","links");if(video){const a=el("a","", "Watch video ↗");a.href=video;a.target="_blank";a.rel="noopener noreferrer";links.append(a)}if(links.childNodes.length)card.append(links)}
 else if(type==="quotes"){card.append(el("h3","",item.quote_text||""));if(item.author)card.append(el("p","meta","— "+item.author))}
 else{card.append(el("h3","",item.title||"Church event"));if(item.description)card.append(el("p","",item.description));if(item.start_at){const d=new Date(item.start_at);if(!Number.isNaN(d.valueOf()))card.append(el("p","meta","When: "+d.toLocaleString()))}if(item.venue)card.append(el("p","meta","Where: "+item.venue))}
-const actions=el("div","card-actions"),share=el("button","card-action","Share");share.type="button";
+const actions=el("div","card-actions"),save=el("button","card-action",isSaved(item,type)?"Saved":"Save"),share=el("button","card-action","Share");
+save.type="button";save.setAttribute("aria-pressed",String(isSaved(item,type)));
+save.addEventListener("click",()=>toggleSavedItem(item,type,save));
+share.type="button";
 share.addEventListener("click",async()=>{
  const title=item.title||item.quote_text||"Zion Church";
  const textContent=type==="songs"?[item.title,item.lyrics].filter(Boolean).join("\n\n"):type==="quotes"?[item.quote_text,item.author?"— "+item.author:""].filter(Boolean).join("\n"): [item.title,item.description,item.start_at?"When: "+new Date(item.start_at).toLocaleString():"",item.venue?"Where: "+item.venue:""].filter(Boolean).join("\n");
@@ -136,7 +178,7 @@ share.addEventListener("click",async()=>{
  try{if(window.ZionNativePush?.share)await window.ZionNativePush.share({title,text:textContent,url:link.href});else if(navigator.share)await navigator.share({title,text:textContent,url:link.href});else throw new Error("Sharing is not supported on this device.")}
  catch(error){if(error?.name!=="AbortError")$("notice").textContent=error.message||"Unable to share this content."}
 });
-actions.append(share);card.append(actions);
+actions.append(save,share);card.append(actions);
 card.dataset.contentId=item.id||'';if(item.id)card.id='content-item-'+item.id;grid.append(card)
 }}
 async function loadChurches(){
@@ -159,7 +201,9 @@ async function loadContent(){
  const seq=++requestSeq,[title,sub]=copy[activeTab];
  $("sectionTitle").textContent=title;$("sectionSub").textContent=sub;
  document.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===activeTab)));
- $("contentGrid").replaceChildren(el("div","empty","Loading…"));if(!activeChurch)return;
+ $("contentGrid").replaceChildren(el("div","empty","Loading…"));
+ if(activeTab==="saved"){renderSaved(getSavedItems());$("notice").textContent="Your saved library is stored locally on this device.";return}
+ if(!activeChurch)return;
  const params=new URLSearchParams({type:activeTab,church_id:activeChurch,limit:"60"});if(query)params.set("q",query);
  const key=contentCacheKey(activeChurch,activeTab,query);
  try{
