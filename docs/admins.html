@@ -11,7 +11,7 @@ MEMBERS_ADMIN:{label:'Members Admin',desc:'Manage member records across all curr
 ATTENDANCE_ADMIN:{label:'Attendance Admin',desc:'Create attendance sessions and mark attendance across all current churches.',modules:['attendance']},
 EVENTS_ADMIN:{label:'Events Admin',desc:'Manage church events across all current churches.',modules:['events']},
 FINANCE_ADMIN:{label:'Finance Admin',desc:'Manage finance entries across all current churches.',modules:['finance']},
-CONTENT_ADMIN:{label:'Content Admin',desc:'Manage songs, daily verses and quizzes across all current churches.',modules:['songs','verses','quizzes']}
+CONTENT_ADMIN:{label:'Content Admin',desc:'Manage songs, quotes, daily verses and quizzes across all current churches.',modules:['songs','quotes','verses','quizzes']}
 };
 let churches=[],admins=[];
 async function api(path,opt={}){const r=await fetch(APP_CONFIG.API_BASE_URL+path,{...opt,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(opt.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Request failed');return d}
