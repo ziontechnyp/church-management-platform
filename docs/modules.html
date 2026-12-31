@@ -316,7 +316,8 @@ function addField(field){
    const all=document.createElement('option');all.value='*';all.textContent='All churches — create for every church';input.append(all);
   }
   const opt=document.createElement('option');opt.value='';opt.textContent=field.required?'Choose a church':'No church selected';input.append(opt);
-  for(const c of churches){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;input.append(o);}
+  const scopeChurches=current==='notifications'&&me.role!=='MAIN_ADMIN'?churches.filter(ch=>permissions.some(p=>p.module_key==='notifications'&&p.church_id===ch.id&&p.can_create)):churches;
+  for(const c of scopeChurches){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;input.append(o);}
   input.value=activeChurchId()==='*'?'':activeChurchId();
   if(current==='finance')input.addEventListener('change',()=>loadFinanceEvents().catch(e=>formMessage('Could not load events: '+e.message,'error')));
  }else if(field.type==='select'){
