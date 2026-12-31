@@ -247,7 +247,7 @@ songs:{table:"songs",fields:["church_id","title","language","lyrics","audio_url"
 quotes:{table:"quotes",fields:["church_id","quote_text","author","language","status"]},
 verses:{table:"daily_verses",fields:["church_id","verse_date","reference","text","language","status"]},
 quizzes:{table:"quizzes",fields:["church_id","title","description","status","starts_at","ends_at"]},
-finance:{table:"finance_entries",fields:["church_id","entry_type","category","amount_minor","currency","entry_date","description"]},
+finance:{table:"finance_entries",fields:["church_id","entry_type","category","amount_minor","currency","entry_date","description","event_id"]},
 notifications:{table:"notification_requests",fields:["church_id","title","message","audience"]},
 approvals:{table:"approvals",fields:["church_id","request_type","request_id","review_note"]},
 transfers:{table:"member_transfers",fields:["member_id","from_church_id","to_church_id","reason"]},
@@ -277,6 +277,9 @@ if(mm&&moduleDefs[mm[1]]){
    else if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
    else rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE from_church_id=? OR to_church_id=? ORDER BY created_at DESC LIMIT 200").bind(scopedChurch,scopedChurch).all();
   }else if(u.role==="MAIN_ADMIN"&&requested&&requested!=="*")rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? ORDER BY created_at DESC LIMIT 200").bind(requested).all();
+  else if(mm[1]==="finance"&&u.role==="MAIN_ADMIN"&&requested&&requested!=="*")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id WHERE f.church_id=? ORDER BY f.created_at DESC LIMIT 200").bind(requested).all();
+  else if(mm[1]==="finance"&&u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id ORDER BY f.created_at DESC LIMIT 200").all();
+  else if(mm[1]==="finance")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id WHERE f.church_id=? ORDER BY f.created_at DESC LIMIT 200").bind(scopedChurch).all();
   else if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
   else rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? ORDER BY created_at DESC LIMIT 200").bind(scopedChurch).all();
   return out({items:rows.results},200,h);
