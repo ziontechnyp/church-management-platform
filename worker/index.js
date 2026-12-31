@@ -490,7 +490,6 @@ if(mm&&moduleDefs[mm[1]]){
   if(mm[1]==="notifications"){cols.push("requested_by");vals.push(u.id)}
   if(mm[1]==="transfers"){cols.push("requested_by");vals.push(u.id)}
   if(mm[1]==="media"){cols.push("created_by");vals.push(u.id)}
-  if(mm[1]==="media"){cols.push("created_by");vals.push(u.id)}
   let sql="INSERT INTO "+def.table+"("+cols.join(",")+") VALUES("+cols.map(()=>"?").join(",")+")";
   try{await env.DB.prepare(sql).bind(...vals).run()}catch(err){return out({error:"Could not save this record. Check required fields and linked records."},400,h)}
   await audit(env,u,"CREATE",mm[1],id,{module:mm[1]},ip);
