@@ -45,6 +45,15 @@ if(p==="/api/public/content"&&req.method==="GET"){
 if(p==="/api/setup"&&req.method==="POST"){if(!env.BOOTSTRAP_TOKEN||req.headers.get("X-Bootstrap-Token")!==env.BOOTSTRAP_TOKEN)return out({error:"Unauthorized"},401,h);let c=await env.DB.prepare("SELECT COUNT(*) n FROM users").first();if(c.n)return out({error:"Setup already completed"},409,h);let b=await req.json(),name=clean(b.name,100),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||password.length<12)return out({error:"Enter a valid name, email and password of at least 12 characters"},400,h);let id=uid();await env.DB.prepare("INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)").bind(id,name,email,await hash(password)).run();await audit(env,{id},"CREATE","user",id,{email},ip);return out({ok:true,message:"Admin created; delete BOOTSTRAP_TOKEN now"},201,h)}
 if(p==="/api/login"&&req.method==="POST"){let b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||""),u=await env.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role,u.password_hash FROM users u LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE u.email=? AND u.is_active=1 AND (a.user_id IS NULL OR a.is_active=1)").bind(email).first();if(!u||!await check(password,u.password_hash))return out({error:"Invalid email or password"},401,h);let t=enc(crypto.getRandomValues(new Uint8Array(32))),ex=new Date(Date.now()+28800000).toISOString();await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(uid(),u.id,await th(t),ex).run();return out({token:t,user:{id:u.id,name:u.name,email:u.email,role:u.role},expiresAt:ex},200,h)}
 let u=await auth(req,env);if(!u)return out({error:"Authentication required"},401,h);
+if(p==="/api/storage/status"&&req.method==="GET"){
+ if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
+ const configured=Boolean(env.SHEETS_API_URL&&env.SHEETS_API_SECRET);
+ if(!configured)return out({configured:false,featureEnabled:sheetsEnabled(env),message:"Add SHEETS_API_URL and SHEETS_API_SECRET to the Worker."},200,h);
+ try{
+  const d=await sheetsCall(env,"list",{table:"Members",limit:1});
+  return out({configured:true,connected:true,featureEnabled:sheetsEnabled(env),memberRowsAvailable:Number(d.total)||0,message:"Google Sheets bridge responded successfully. Live Sheets storage remains "+(sheetsEnabled(env)?"enabled":"disabled")+"."},200,h);
+ }catch(err){return out({configured:true,connected:false,featureEnabled:sheetsEnabled(env),message:err.message||"Google Sheets bridge test failed"},200,h)}
+}
 if(p==="/api/logout"&&req.method==="POST"){let t=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await th(t)).run();return out({ok:true},200,h)}
 let attendanceRoute=p.match(/^\/api\/attendance\/([0-9a-f-]+)\/records$/i);
 if(p==="/api/attendance"&&req.method==="GET"){
