@@ -1,0 +1,59 @@
+name: Generate Android Native Project
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/generate-android-project.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: generate-android-project
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build native app bridge
+        run: npm run build
+
+      - name: Generate Android project
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Generate Android app icons and splash assets
+        run: npx capacitor-assets generate --android
+
+      - name: Sync native plugins and app files
+        run: npx cap sync android
+
+      - name: Commit generated Android project
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android
+          if git diff --cached --quiet; then
+            echo "Android project is already current."
+          else
+            git commit -m "Generate Capacitor Android project"
+            git push origin HEAD:main
+          fi
