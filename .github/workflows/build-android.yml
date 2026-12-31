@@ -65,6 +65,9 @@ jobs:
       - name: Sync Android native project
         run: npx cap sync android
 
+      - name: Keep AndroidX Core compatible with stable API 36 SDK
+        run: sed -i "s/androidxCoreVersion = '1.19.1'/androidxCoreVersion = '1.17.0'/" android/variables.gradle
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
