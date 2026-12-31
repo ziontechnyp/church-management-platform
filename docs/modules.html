@@ -340,7 +340,7 @@ async function loadFinanceEvents(){
  const select=$('entry').elements.event_id;if(!select)return;
  const selectedChurch=$('entry').elements.church_id?.value||activeChurchId();
  const query=selectedChurch&&selectedChurch!=='*'?'?church_id='+encodeURIComponent(selectedChurch):'';
- const d=await api('/api/modules/events'+query);
+ const d=await api('/api/finance/events?church_id='+encodeURIComponent(selectedChurch||'*'));
  const keep=select.value;select.replaceChildren();
  const general=document.createElement('option');general.value='';general.textContent='General church record — not linked to an event';select.append(general);
  for(const event of d.items||[]){const o=document.createElement('option');o.value=event.id;o.textContent=(event.title||'Untitled event')+(event.start_at?' — '+new Date(event.start_at).toLocaleDateString():'');select.append(o);}
