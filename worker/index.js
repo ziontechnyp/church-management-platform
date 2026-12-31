@@ -421,7 +421,9 @@ events:{table:"events",fields:["church_id","title","description","start_at","end
 songs:{table:"songs",fields:["church_id","title","language","lyrics","audio_url","video_url","status"]},
 quotes:{table:"quotes",fields:["church_id","quote_text","author","language","status"]},
 verses:{table:"daily_verses",fields:["church_id","verse_date","reference","text","language","status"]},
-quizzes:{table:"quizzes",fields:["church_id","title","description","status","starts_at","ends_at"]},
+quizzes:{table:"quizzes",fields:["church_id","title","activity_type","description","question_text","answer_options","correct_answer","game_style","status","starts_at","ends_at"]},
+ media:{table:"media_library",fields:["church_id","title","media_type","description","author","language","cover_image_url","media_url","external_url","duration_seconds","status"]},
+ prayer_requests:{table:"prayer_requests",fields:["church_id","display_name","request_text","is_private","status","review_note"]},
 finance:{table:"finance_entries",fields:["church_id","entry_type","category","amount_minor","currency","entry_date","description","event_id"]},
 notifications:{table:"notification_requests",fields:["church_id","title","message","recipient_scope","target_screen","target_item_id","target_item_title","status","sent_count","failed_count"]},
 approvals:{table:"approvals",fields:["church_id","request_type","request_id","review_note"]},
@@ -487,6 +489,7 @@ if(mm&&moduleDefs[mm[1]]){
   if(mm[1]==="attendance"||mm[1]==="events"||mm[1]==="finance"){cols.push("created_by");vals.push(u.id)}
   if(mm[1]==="notifications"){cols.push("requested_by");vals.push(u.id)}
   if(mm[1]==="transfers"){cols.push("requested_by");vals.push(u.id)}
+  if(mm[1]==="media"){cols.push("created_by");vals.push(u.id)}
   if(mm[1]==="media"){cols.push("created_by");vals.push(u.id)}
   let sql="INSERT INTO "+def.table+"("+cols.join(",")+") VALUES("+cols.map(()=>"?").join(",")+")";
   try{await env.DB.prepare(sql).bind(...vals).run()}catch(err){return out({error:"Could not save this record. Check required fields and linked records."},400,h)}
