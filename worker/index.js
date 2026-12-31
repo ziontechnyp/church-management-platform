@@ -34,7 +34,7 @@ if(p==="/api/public/content"&&req.method==="GET"){
   if(!item.table)return out({items:[],total:0,type,storage:"sheets_pending"},200,h);
   let sql="SELECT "+item.fields.join(",")+" FROM "+item.table+" WHERE status='PUBLISHED'",args=[];
   if(churchId){sql+=" AND church_id=?";args.push(churchId)}
-  if(language){sql+=" AND language=?";args.push(language)}
+  if(language&&type!=="events"){sql+=" AND language=?";args.push(language)}
   if(q){sql+=" AND "+item.search+" LIKE ?";args.push("%"+q+"%")}
   sql+=" ORDER BY "+(type==="events"?"start_at":"title")+" ASC LIMIT ?";args.push(limit);
   const r=await env.DB.prepare(sql).bind(...args).all();rows=r.results||[];
