@@ -1,4 +1,5 @@
-const cors=(o,e)=>({"Access-Control-Allow-Origin":o===e.ALLOWED_ORIGIN?o:"null","Access-Control-Allow-Methods":"GET,POST,PUT,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization,X-Bootstrap-Token","Access-Control-Max-Age":"86400","Vary":"Origin"});
+const allowedOrigins=e=>new Set([e.ALLOWED_ORIGIN,...String(e.ALLOWED_ORIGINS||"").split(","),...String(e.USER_APP_ORIGIN||"").split(",")].map(x=>String(x||"").trim()).filter(Boolean));
+const cors=(o,e)=>({"Access-Control-Allow-Origin":allowedOrigins(e).has(o)?o:"null","Access-Control-Allow-Methods":"GET,POST,PUT,PATCH,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization,X-Bootstrap-Token","Access-Control-Max-Age":"86400","Vary":"Origin"});
 const out=(x,s=200,h={})=>new Response(JSON.stringify(x),{status:s,headers:{"Content-Type":"application/json",...h}});
 const clean=(x,n=160)=>typeof x==="string"?x.trim().slice(0,n):"";
 const uid=()=>crypto.randomUUID();
@@ -11,8 +12,36 @@ async function audit(e,u,a,t,x,d,ip){await e.DB.prepare("INSERT INTO audit_logs(
 async function sheetsCall(e,action,payload={}){if(!e.SHEETS_API_URL||!e.SHEETS_API_SECRET)throw new Error("Google Sheets bridge is not configured");const r=await fetch(e.SHEETS_API_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({secret:e.SHEETS_API_SECRET,action,...payload})});const d=await r.json().catch(()=>null);if(!r.ok||!d?.ok)throw new Error(d?.error||"Google Sheets storage request failed");return d}
 const sheetsEnabled=e=>e.SHEETS_STORAGE_ENABLED==="true";
 async function auth(r,e){let t=(r.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");if(!t)return null;return e.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE s.token_hash=? AND s.expires_at>? AND u.is_active=1 AND (a.user_id IS NULL OR a.is_active=1)").bind(await th(t),new Date().toISOString()).first()}
-export default {async fetch(req,env){let origin=req.headers.get("Origin")||"",h=cors(origin,env);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:h});if(origin&&origin!==env.ALLOWED_ORIGIN)return out({error:"Origin not allowed"},403,h);let url=new URL(req.url),p=url.pathname,ip=req.headers.get("CF-Connecting-IP")||"";try{
+export default {async fetch(req,env){let origin=req.headers.get("Origin")||"",h=cors(origin,env);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:h});if(origin&&!allowedOrigins(env).has(origin))return out({error:"Origin not allowed"},403,h);let url=new URL(req.url),p=url.pathname,ip=req.headers.get("CF-Connecting-IP")||"";try{
 if(p==="/api/health")return out({ok:true},200,h);
+if(p==="/api/public/churches"&&req.method==="GET"){
+ let rows=await env.DB.prepare("SELECT id,name,code,city,state,country FROM churches WHERE is_active=1 ORDER BY name COLLATE NOCASE LIMIT 250").all();
+ return out({churches:rows.results||[]},200,h);
+}
+if(p==="/api/public/content"&&req.method==="GET"){
+ const type=clean(url.searchParams.get("type"),20).toLowerCase(),churchId=clean(url.searchParams.get("church_id"),64),q=clean(url.searchParams.get("q"),100),language=clean(url.searchParams.get("language"),30);
+ const config={songs:{sheet:"Songs",table:"songs",fields:["id","church_id","title","language","lyrics","audio_url","video_url","status","created_at"],search:"title"},quotes:{sheet:"Quotes",table:null,fields:["id","church_id","quote_text","author","language","status","created_at"],search:"quote_text"},events:{sheet:"Events",table:"events",fields:["id","church_id","title","description","start_at","end_at","venue","status","created_at"],search:"title"}};
+ const item=config[type];if(!item)return out({error:"Choose songs, quotes or events"},400,h);
+ const limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit"))||50));
+ let rows=[];
+ if(sheetsEnabled(env)){
+  try{
+   const filters={status:"PUBLISHED"};if(churchId)filters.church_id=churchId;if(language)filters.language=language;
+   const d=await sheetsCall(env,"list",{table:item.sheet,filters,q,sort_by:type==="events"?"start_at":"title",direction:"asc",limit});
+   rows=d.items||[];
+  }catch(err){return out({error:err.message||"Published content is temporarily unavailable"},503,h)}
+ }else{
+  if(!item.table)return out({items:[],total:0,type,storage:"sheets_pending"},200,h);
+  let sql="SELECT "+item.fields.join(",")+" FROM "+item.table+" WHERE status='PUBLISHED'",args=[];
+  if(churchId){sql+=" AND church_id=?";args.push(churchId)}
+  if(language){sql+=" AND language=?";args.push(language)}
+  if(q){sql+=" AND "+item.search+" LIKE ?";args.push("%"+q+"%")}
+  sql+=" ORDER BY "+(type==="events"?"start_at":"title")+" ASC LIMIT ?";args.push(limit);
+  const r=await env.DB.prepare(sql).bind(...args).all();rows=r.results||[];
+ }
+ const safe=rows.filter(x=>String(x.status||"").toUpperCase()==="PUBLISHED").map(x=>Object.fromEntries(item.fields.map(k=>[k,x[k]??null])));
+ return out({items:safe,total:safe.length,type},200,h);
+}
 if(p==="/api/setup"&&req.method==="POST"){if(!env.BOOTSTRAP_TOKEN||req.headers.get("X-Bootstrap-Token")!==env.BOOTSTRAP_TOKEN)return out({error:"Unauthorized"},401,h);let c=await env.DB.prepare("SELECT COUNT(*) n FROM users").first();if(c.n)return out({error:"Setup already completed"},409,h);let b=await req.json(),name=clean(b.name,100),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||password.length<12)return out({error:"Enter a valid name, email and password of at least 12 characters"},400,h);let id=uid();await env.DB.prepare("INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)").bind(id,name,email,await hash(password)).run();await audit(env,{id},"CREATE","user",id,{email},ip);return out({ok:true,message:"Admin created; delete BOOTSTRAP_TOKEN now"},201,h)}
 if(p==="/api/login"&&req.method==="POST"){let b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||""),u=await env.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role,u.password_hash FROM users u LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE u.email=? AND u.is_active=1 AND (a.user_id IS NULL OR a.is_active=1)").bind(email).first();if(!u||!await check(password,u.password_hash))return out({error:"Invalid email or password"},401,h);let t=enc(crypto.getRandomValues(new Uint8Array(32))),ex=new Date(Date.now()+28800000).toISOString();await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(uid(),u.id,await th(t),ex).run();return out({token:t,user:{id:u.id,name:u.name,email:u.email,role:u.role},expiresAt:ex},200,h)}
 let u=await auth(req,env);if(!u)return out({error:"Authentication required"},401,h);
