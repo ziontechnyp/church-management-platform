@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zion Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="js/config.js"></script>
+<style>
+:root{color-scheme:light;--bg:#f6f5fb;--card:#fff;--ink:#1e1a33;--mute:#6d6985;--line:#e6e4f0;--brand:#5b46d6;--side:#251d4a;--gold:#f0b44c}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#13111f;--card:#1c1930;--ink:#efedfa;--mute:#a29ebd;--line:#302c4a;--brand:#7660e8;--side:#0f0c22}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px Figtree,system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:600}
+button.p{background:var(--brand);border-color:var(--brand);color:#fff}
+input,select,textarea{display:block;width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.app{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+nav{background:var(--side);padding:20px 14px;display:flex;flex-direction:column;gap:4px}
+nav b{color:#fff;font-size:21px;font-weight:800;margin:0 10px 18px}
+nav button,nav a{all:unset;cursor:pointer;padding:10px 12px;border-radius:10px;color:#d8d4f5}
+nav button[aria-current]{background:var(--gold);color:#251d4a;font-weight:800}
+main{padding:26px;min-width:0}
+.bar{display:flex;gap:10px;flex-wrap:wrap}
+.bar input,.bar select{width:240px}
+.sheet{overflow:auto;max-height:70vh;background:var(--card);border:1px solid var(--line);border-radius:14px}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--card);color:var(--mute);font-weight:600}
+td button{margin-right:6px;padding:4px 10px;font-size:13px}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:18px;width:min(580px,94vw);padding:24px}
+dialog::backdrop{background:#0008}
+.f{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+label{font-weight:600;font-size:13px}
+.wide{grid-column:1/-1;margin:0}
+.cards{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px}.cards div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 18px;color:var(--mute)}.cards strong{display:block;font-size:28px;color:var(--ink)}
+.login{max-width:360px;margin:14vh auto;padding:20px;display:grid;gap:12px}
+#msg{color:var(--mute)}
+@media(max-width:760px){.app{display:block}nav{flex-direction:row;overflow:auto;padding:10px;white-space:nowrap}nav b{display:none}main{padding:14px}.f{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<dialog id="dlg"></dialog>
+<script>
+const API=window.APP_CONFIG?.API_BASE_URL||'https://church-management-platform-api.zion-church-admin.workers.dev';
+const $=s=>document.querySelector(s),S={tab:'overview',church:'*',q:''};
+let token=sessionStorage.getItem('cmp_session'),me,perms=[],churches=[],rows=[],admins=[];
+const h=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c.flat().filter(x=>x!=null&&x!==false));return e};
+async function api(path,method='GET',body){
+  const r=await fetch(API+path,{method,headers:{'Content-Type':'application/json',...(token&&{Authorization:'Bearer '+token})},body:body&&JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));
+  if(r.status===401&&token)signOut();
+  if(!r.ok)throw Error(d.error||'Request failed');
+  return d;
+}
+const say=t=>{const m=$('#msg');if(m)m.textContent=t};
+const signOut=()=>{api('/api/logout','POST').catch(()=>{});token=null;sessionStorage.removeItem('cmp_session');signIn()};
+
+const ROLES={'Church admin':'dashboard members groups attendance events songs verses quizzes tests finance reports notifications settings','Members admin':'members','Song admin':'songs','Content admin':'songs verses quizzes','Attendance admin':'attendance','Events admin':'events','Finance admin':'finance'};
+const grant=(role,cid)=>churches.filter(c=>cid==='*'||c.id===cid).flatMap(c=>ROLES[role].split(' ').map(m=>({church_id:c.id,module_key:m,can_view:true,can_create:true,can_edit:true,can_delete:false})));
+const roleName=a=>{const k=[...new Set(a.map(x=>x.module_key))].sort().join();return Object.keys(ROLES).find(n=>ROLES[n].split(' ').sort().join()===k)||(k?'Custom':'No access')};
+const isMain=()=>me.role==='MAIN_ADMIN';
+const can=(mod,act)=>isMain()||perms.some(p=>p.module_key===mod&&p.church_id===S.church&&p['can_'+act]);
+
+const PUB='Status:DRAFT|PUBLISHED';
+const M={
+overview:['Overview','','action:Action entity_type:Item created_at:When'],
+churches:['Churches','church','name:Name code:Code email:Email phone:Phone city:City is_active:Active:true|false state:State country:Country'],
+members:['Members','member','name:Name member_code:Code phone:Phone email:Email city:City status:Status:ACTIVE|INACTIVE gender:Gender date_of_birth:Birth_date:date joined_at:Joined:date address:Address:area'],
+songs:['Songs','song','title:Title language:Language status:'+PUB+' audio_url:Audio_link:url video_url:Video_link:url lyrics:Lyrics:area'],
+events:['Events','event','title:Title venue:Venue start_at:Starts:datetime-local end_at:Ends:datetime-local status:'+PUB+' description:Description:area'],
+groups:['Groups','group','name:Name meeting_day:Day meeting_time:Time description:Description:area'],
+attendance:['Attendance','session','title:Title session_date:Date:date service_name:Service'],
+verses:['Daily verses','verse','reference:Reference verse_date:Date:date language:Language status:'+PUB+' text:Verse:area'],
+quizzes:['Quizzes','quiz','title:Title status:'+PUB+' starts_at:Starts:date ends_at:Ends:date description:Description:area'],
+finance:['Finance','entry','category:Category entry_type:Type:INCOME|EXPENSE amount:Amount_(INR) entry_date:Date:date description:Description:area'],
+notifications:['Notifications','notice','title:Title audience:Audience status:Status message:Message:area'],
+transfers:['Transfers','','member_name:Member from_church_name:From to_church_name:To status:Status reason:Reason'],
+requests:['Access requests','','user_name:Person church_name:Church module_key:Section status:Status reason:Reason'],
+admins:['Admin roles','','name:Name email:Email role:Role status:Status']};
+const F={},COLS={},HEAD={},RX={date:/^\d{4}-\d\d-\d\d$/,'datetime-local':/^\d{4}-\d\d-\d\dT\d\d:\d\d$/};
+for(const k in M){F[k]=M[k][2].split(' ').map(x=>{const[n,l,t='text']=x.split(':');return{n,l:l.replaceAll('_',' '),t}});COLS[k]=F[k].filter(x=>x.t!=='area').slice(0,6).map(x=>x.n);F[k].forEach(x=>HEAD[x.n]=x.l)}
+const tabs=()=>Object.keys(M).filter(k=>isMain()||!['overview','churches','requests','admins'].includes(k)&&perms.some(p=>p.module_key===(k==='transfers'?'members':k)&&p.can_view));
+const shown=()=>rows.filter(r=>COLS[S.tab].map(k=>r[k]).join(' ').toLowerCase().includes(S.q));
+
+function signIn(){
+  $('#root').replaceChildren(h('form',{className:'login',onsubmit:async e=>{e.preventDefault();try{token=(await api('/api/login','POST',Object.fromEntries(new FormData(e.target)))).token;sessionStorage.setItem('cmp_session',token);await start()}catch(x){say(x.message)}}},
+    h('h1',{textContent:'Zion Admin'}),
+    h('label',{},'Email',h('input',{name:'email',type:'email',required:true})),
+    h('label',{},'Password',h('input',{name:'password',type:'password',required:true})),
+    h('button',{className:'p',textContent:'Sign in'}),h('p',{id:'msg'})));
+}
+async function start(){
+  const d=await api('/api/me');me=d.user;perms=d.permissions;
+  churches=(await api('/api/churches')).churches.filter(c=>c.is_active);
+  if(!isMain())S.church=churches[0]?.id;
+  if(!tabs().includes(S.tab))S.tab=tabs()[0];else if(!$('.app'))S.tab=tabs()[0];shell();load();
+}
+function shell(){
+  const k=S.tab;if(!k){$('#root').textContent='No sections are assigned to you yet.';return}
+  if(k==='attendance'&&S.church==='*')S.church=churches[0]?.id;
+  const listOnly=['overview','transfers','requests','admins'].includes(k);
+  $('#root').replaceChildren(h('div',{className:'app'},
+    h('nav',{},h('b',{textContent:'Zion Admin'}),
+      tabs().map(t=>h('button',{textContent:M[t][0],ariaCurrent:t===k?'page':null,onclick:()=>{S.tab=t;S.q='';rows=[];shell();load()}})),
+      h('button',{textContent:'Sign out',onclick:signOut})),
+    h('main',{},h('h1',{textContent:M[k][0]}),h('div',{id:'cards',className:'cards'}),
+      h('div',{className:'bar'},
+        h('input',{type:'search',placeholder:'Search',ariaLabel:'Search',oninput:e=>{S.q=e.target.value.toLowerCase();draw()}}),
+        !listOnly&&k!=='churches'&&h('select',{ariaLabel:'Church',onchange:e=>{S.church=e.target.value;S.q='';shell();load()}},isMain()&&k!=='attendance'&&h('option',{value:'*',textContent:'All churches'}),churches.map(c=>h('option',{value:c.id,textContent:c.name,selected:c.id===S.church}))),
+        !listOnly&&(k==='churches'||can(k,'create'))&&h('button',{className:'p',textContent:'Add '+M[k][1],onclick:()=>edit()}),
+        h('button',{textContent:'Export CSV',onclick:exportCsv})),
+      h('p',{id:'msg',role:'status'}),h('div',{className:'sheet'},h('table',{id:'grid'})))));
+}
+async function load(){
+  const k=S.tab,c=encodeURIComponent(S.church);
+  try{
+    say('Loading…');let list;
+    if(isMain()&&(k==='members'||k==='admins'))admins=(await api('/api/admins')).admins;
+    if(k==='overview'){const d=await api('/api/dashboard');list=d.recentActivity;$('#cards').replaceChildren(...Object.entries(d.stats).map(([n,v])=>h('div',{},h('strong',{textContent:v}),n.replace(/([A-Z])/g,' $1').toLowerCase())))}
+    else if(k==='members')list=(await api('/api/members?church_id='+c)).members;
+    else if(k==='churches')list=(await api('/api/churches')).churches.map(x=>({...x,is_active:String(!!x.is_active)}));
+    else if(k==='attendance')list=(await api('/api/attendance?church_id='+c)).sessions;
+    else if(k==='transfers')list=(await api('/api/transfers')).transfers;
+    else if(k==='requests')list=(await api('/api/access-requests')).requests;
+    else if(k==='admins')list=await Promise.all(admins.map(async a=>{const p=(await api('/api/admins/'+a.id+'/permissions')).assignments,ids=new Set(p.map(x=>x.church_id));return{...a,role:roleName(p),scope:ids.size===1?[...ids][0]:'*',status:a.is_active?'ACTIVE':'INACTIVE'}}));
+    else list=(await api('/api/modules/'+k+'?church_id='+c)).items.map(x=>k==='finance'?{...x,amount:x.amount_minor/100}:x);
+    if(k!==S.tab)return;
+    rows=list;draw();say(rows.length?rows.length+' records':'Nothing here yet.');
+  }catch(e){say(e.message)}
+}
+const btn=(textContent,f)=>h('button',{textContent,onclick:async()=>{try{await f()}catch(e){say(e.message)}}});
+const flip=(label,path,method,body)=>btn(label,async()=>{if(confirm(label+'?')){await api(path,method,body);load()}});
+const review=(path,r)=>r.status==='PENDING'&&['APPROVED','REJECTED'].map(v=>flip(v==='APPROVED'?'Approve':'Reject',path+r.id+'/review','POST',{status:v}));
+function actions(r){
+  const k=S.tab;
+  if(k==='overview')return false;
+  if(k==='admins')return[btn('Change role',()=>assign(r,r.id)),flip(r.is_active?'Deactivate':'Activate','/api/admins/'+r.id,'PATCH',{is_active:!r.is_active})];
+  if(k==='requests')return review('/api/access-requests/',r);
+  if(k==='transfers')return can('members','edit')&&review('/api/transfers/',r);
+  if(k==='churches')return btn('Edit',()=>edit(r));
+  if(k==='attendance')return can(k,'create')&&btn('Mark',()=>mark(r));
+  const ok=can(k,'edit');
+  if(k==='members'){const on=r.status==='ACTIVE',already=admins.some(a=>a.email.toLowerCase()===(r.email||'').toLowerCase());
+    return[ok&&btn('Edit',()=>edit(r)),ok&&flip(on?'Deactivate':'Activate','/api/members/'+r.id,'PATCH',{status:on?'INACTIVE':'ACTIVE'}),
+      ok&&on&&btn('Transfer',()=>modal('Transfer '+r.name,[field('To church','to_church_id','',churches.filter(c=>c.id!==r.church_id).map(c=>[c.id,c.name])),field('Reason','reason')],d=>api('/api/transfers','POST',{member_id:r.id,...d}))),
+      isMain()&&(already?h('span',{textContent:'★ Admin'}):btn('Make admin',()=>assign(r)))]}
+  const pub=r.status==='PUBLISHED';
+  return[ok&&btn('Edit',()=>edit(r)),ok&&['songs','events','verses','quizzes'].includes(k)&&flip(pub?'Unpublish':'Publish','/api/modules/'+k+'/'+r.id,'PATCH',{status:pub?'DRAFT':'PUBLISHED'}),k==='notifications'&&isMain()&&review('/api/notifications/',r)].flat();
+}
+function draw(){
+  const cols=COLS[S.tab];
+  $('#grid').replaceChildren(
+    h('thead',{},h('tr',{},cols.map(k=>h('th',{textContent:HEAD[k]})),h('th',{textContent:'Actions'}))),
+    h('tbody',{},shown().map(r=>h('tr',{},cols.map(k=>h('td',{textContent:r[k]??'—'})),h('td',{},actions(r))))));
+}
+function field(label,name,value='',type='text',wide){
+  const input=type==='area'?h('textarea',{name,value,rows:7}):Array.isArray(type)?h('select',{name},type.map(([v,t])=>h('option',{value:v,textContent:t,selected:v===value}))):h('input',{name,type,value});
+  return h('label',{className:wide?'wide':''},label,input);
+}
+function modal(title,fields,save){
+  const d=$('#dlg'),err=h('p',{className:'wide',role:'alert'});
+  d.replaceChildren(h('form',{onsubmit:async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{await save(Object.fromEntries(new FormData(e.target)));d.close();load()}catch(x){err.textContent=x.message;b.disabled=false}}},
+    h('h2',{textContent:title}),h('div',{className:'f'},fields,err),
+    h('button',{className:'p',textContent:'Save'}),' ',h('button',{type:'button',textContent:'Cancel',onclick:()=>d.close()})));
+  d.showModal();
+}
+function edit(r={}){
+  const k=S.tab,path=r.id?'/'+r.id:'';
+  const fields=F[k].filter(x=>!(k==='notifications'&&x.n==='status')).map(x=>{
+    const v=r[x.n]??'';
+    if(x.t.includes('|')){const o=x.t.split('|');if(v&&!o.includes(v))o.push(v);return field(x.l,x.n,v||o[0],o.map(y=>[y,y]))}
+    return field(x.l,x.n,v,RX[x.t]&&v&&!RX[x.t].test(v)?'text':x.t,x.t==='area');
+  });
+  if(!r.id&&k!=='churches')fields.unshift(field('Church','church_id',S.church!=='*'?S.church:churches[0]?.id,churches.map(c=>[c.id,c.name])));
+  modal((r.id?'Edit ':'Add ')+M[k][1],fields,d=>{
+    if('amount' in d){if(!(d.amount>=0)||d.amount==='')throw Error('Enter an amount');d.amount_minor=Math.round(d.amount*100);delete d.amount}
+    if(k==='churches'){d.is_active=d.is_active==='true';return api('/api/churches'+path,r.id?'PUT':'POST',d).then(start)}
+    if(k==='members')return api('/api/members'+path,r.id?'PUT':'POST',d);
+    if(k==='attendance')return api('/api/attendance','POST',d);
+    for(const x in d)if(d[x]===''&&(!r.id||x==='language'||x==='audience'))delete d[x];
+    return api('/api/modules/'+k+path,r.id?'PATCH':'POST',d);
+  });
+}
+async function mark(s){
+  const{members}=await api('/api/attendance/'+s.id+'/records');
+  const o=['PRESENT','ABSENT','LATE','EARLY_OUT','HALF_DAY','ON_LEAVE'].map(v=>[v,v.replace('_',' ')]);
+  modal('Attendance: '+s.title,members.map(m=>field(m.name,m.member_id,m.status||'PRESENT',o)),d=>api('/api/attendance/'+s.id+'/records','POST',{records:members.map(m=>({member_id:m.member_id,status:d[m.member_id],reason:m.reason}))}));
+}
+function assign(p,adminId){
+  const role=field('Role','role',p.role in ROLES?p.role:'Members admin',Object.keys(ROLES).map(n=>[n,n]));
+  const church=field('Church','church',adminId?p.scope:p.church_id,[['*','All current churches'],...churches.map(c=>[c.id,c.name])]);
+  if(adminId)return modal('Change role for '+p.name,[role,church],d=>api('/api/admins/'+adminId+'/permissions','PUT',{assignments:grant(d.role,d.church)}));
+  const pass=[...crypto.getRandomValues(new Uint8Array(14))].map(n=>'abcdefghijkmnpqrstuvwxyz23456789'[n%32]).join('');
+  modal('Make '+p.name+' an admin',[field('Sign-in email','email',p.email||'','email'),field('Temporary password','password',pass),role,church,h('p',{className:'wide',textContent:'Copy this password before saving and share it privately. It is not shown again.'})],
+    d=>api('/api/admins','POST',{name:p.name,email:d.email,password:d.password,assignments:grant(d.role,d.church)}));
+}
+function exportCsv(){
+  const cols=COLS[S.tab],cell=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+  const csv=[cols.map(k=>HEAD[k]),...shown().map(r=>cols.map(k=>r[k]))].map(x=>x.map(cell).join(',')).join('\n');
+  h('a',{href:URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'})),download:S.tab+'.csv'}).click();
+}
+token?start().catch(signOut):signIn();
+</script>
+</body>
+</html>
