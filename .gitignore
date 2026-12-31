@@ -19,3 +19,4 @@ ios/DerivedData/
 xcuserdata/
 
 docs/user/native-push.bundle.js
+android/local.properties
