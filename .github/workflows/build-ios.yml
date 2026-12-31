@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
     paths:
-      - ".github/workflows/build-ios.yml"
       - "ios/**"
       - "package.json"
       - "capacitor.config.ts"
@@ -21,11 +20,13 @@ concurrency:
 
 jobs:
   ios-simulator:
-    if: ${{ hashFiles('ios/App/App.xcodeproj/project.pbxproj') != '' }}
     runs-on: macos-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Verify iOS project exists
+        run: test -f ios/App/App.xcodeproj/project.pbxproj
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
