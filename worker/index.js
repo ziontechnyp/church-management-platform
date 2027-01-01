@@ -290,6 +290,11 @@ if(quizSubmit&&req.method==="POST"){
  if(!questions.length)return out({error:"This quiz has no questions yet."},409,h);
  const submitted=answers.length?answers:[{question_id:questions[0].id,answer:b.answer}];
  if(submitted.length!==questions.length)return out({error:"Answer every question before submitting."},400,h);
+ if(answers.length){
+  const submittedIds=submitted.map(x=>String(x.question_id||""));
+  if(new Set(submittedIds).size!==questions.length||questions.some(q=>!submittedIds.includes(String(q.id))))
+   return out({error:"Submit exactly one answer for every quiz question."},400,h);
+ }
  const normalize=value=>clean(String(value||""),1200).toLocaleLowerCase().replace(/^[a-d][.)]\s*/,"").replace(/\s+/g," ").trim();
  let score=0,maxScore=0,correctCount=0;
  for(let index=0;index<questions.length;index++){
