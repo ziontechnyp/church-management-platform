@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, extname, join, resolve } from "node:path";
 
 const read = (path) => readFileSync(path, "utf8");
 const worker = read("worker/index.js");
@@ -126,5 +127,25 @@ assert(approvals.includes("const memberChurches=me.role==='MAIN_ADMIN'?churches:
 assert(shell.includes("'approvals.html':main||(canView('members')&&canEdit('members'))"));
 assert(shell.includes("const canUse=(key)=>perms.some(p=>p.module_key===key&&(p.can_view||p.can_create))"));
 assert(worker.includes('if(key==="donations"&&u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h)'));
+
+
+function htmlFiles(dir) {
+  return readdirSync(dir, {withFileTypes:true}).flatMap(entry => {
+    const full=join(dir,entry.name);
+    return entry.isDirectory()?htmlFiles(full):(extname(entry.name).toLowerCase()===".html"?[full]:[]);
+  });
+}
+for (const page of htmlFiles("docs")) {
+  const html=read(page);
+  for (const match of html.matchAll(/\\b(?:href|src)=["']([^"']+)["']/gi)) {
+    const reference=match[1].trim();
+    if (!reference || /^(?:https?:|\\/\\/|#|mailto:|tel:|data:|javascript:)/i.test(reference)) continue;
+    const relative=decodeURIComponent(reference.split(/[?#]/,1)[0]);
+    if (!relative) continue;
+    let target=resolve(dirname(page),relative);
+    if (relative.endsWith("/")) target=join(target,"index.html");
+    assert(existsSync(target), `Broken local link or asset in ${page}: ${reference}`);
+  }
+}
 
 console.log("Admin regression checks passed.");
