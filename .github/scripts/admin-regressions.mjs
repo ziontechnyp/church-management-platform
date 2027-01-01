@@ -139,7 +139,8 @@ for (const page of htmlFiles("docs")) {
   const html=read(page);
   for (const match of html.matchAll(/\\b(?:href|src)=["']([^"']+)["']/gi)) {
     const reference=match[1].trim();
-    if (!reference || /^(?:https?:|\\/\\/|#|mailto:|tel:|data:|javascript:)/i.test(reference)) continue;
+    const lowerReference=reference.toLowerCase();
+    if (!reference || ["http:","https:","//","#","mailto:","tel:","data:","javascript:"].some(prefix=>lowerReference.startsWith(prefix))) continue;
     const relative=decodeURIComponent(reference.split(/[?#]/,1)[0]);
     if (!relative) continue;
     let target=resolve(dirname(page),relative);
