@@ -1,4 +1,4 @@
-const allowedOrigins=e=>new Set([e.ALLOWED_ORIGIN,"https://localhost","capacitor://localhost",...String(e.ALLOWED_ORIGINS||"").split(","),...String(e.USER_APP_ORIGIN||"").split(",")].map(x=>String(x||"").trim()).filter(Boolean));
+const allowedOrigins=e=>new Set(["https://ziontechnyp.github.io",e.ALLOWED_ORIGIN,"https://localhost","capacitor://localhost",...String(e.ALLOWED_ORIGINS||"").split(","),...String(e.USER_APP_ORIGIN||"").split(",")].map(x=>String(x||"").trim()).filter(Boolean));
 const cors=(o,e)=>({"Access-Control-Allow-Origin":allowedOrigins(e).has(o)?o:"null","Access-Control-Allow-Methods":"GET,POST,PUT,PATCH,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization,X-Bootstrap-Token","Access-Control-Max-Age":"86400","Vary":"Origin"});
 const out=(x,s=200,h={})=>new Response(JSON.stringify(x),{status:s,headers:{"Content-Type":"application/json",...h}});
 const clean=(x,n=160)=>typeof x==="string"?x.trim().slice(0,n):"";
@@ -94,7 +94,7 @@ async function makeAppSession(env,userId){
   .bind(uid(),userId,await th(token),expiresAt,new Date().toISOString()).run();
  return {token,expiresAt};
 }
-export default {async fetch(req,env){let origin=req.headers.get("Origin")||"",h=cors(origin,env);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:h});if(origin&&!allowedOrigins(env).has(origin))return out({error:"Origin not allowed"},403,h);let url=new URL(req.url),p=url.pathname,ip=req.headers.get("CF-Connecting-IP")||"";
+export default {async fetch(req,env){let origin=req.headers.get("Origin")||"",h=cors(origin,env);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:h});if(origin&&!allowedOrigins(env).has(origin))return out({error:"Origin not allowed"},403,h);try{let url=new URL(req.url),p=url.pathname,ip=req.headers.get("CF-Connecting-IP")||"";
 if(p==="/api/health")return out({ok:true},200,h);
 
 if(p==="/api/app/register"&&req.method==="POST"){
@@ -782,4 +782,4 @@ if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
  try{await env.DB.prepare("UPDATE "+def.table+" SET "+keys.map(k=>k+"=?").join(",")+" WHERE id=?").bind(...vals,old.id).run()}catch{return out({error:"Record could not be updated. Check required fields."},400,h)}
  await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)
 }
-return out({error:"Not found"},404,h)}}};
+return out({error:"Not found"},404,h);}catch(error){console.error("Zion API request failed",error);return out({error:"A server error occurred while processing this request. Please retry."},500,h);}}};
