@@ -199,33 +199,47 @@ if(p==="/api/push/unregister"&&req.method==="POST"){
  const b=await req.json(),pushToken=clean(b.token,4096);if(pushToken)await env.DB.prepare("DELETE FROM push_subscriptions WHERE token=?").bind(pushToken).run();return out({ok:true},200,h);
 }
 if(p==="/api/public/content"&&req.method==="GET"){
- const type=clean(url.searchParams.get("type"),24).toLowerCase(),churchId=clean(url.searchParams.get("church_id"),64),q=clean(url.searchParams.get("q"),100),language=clean(url.searchParams.get("language"),30);
+ const type=clean(url.searchParams.get("type"),24).toLowerCase(),requestedChurch=clean(url.searchParams.get("church_id"),64),q=clean(url.searchParams.get("q"),100),language=clean(url.searchParams.get("language"),30);
+ const audience=String(url.searchParams.get("audience")|| (requestedChurch?"CHURCH":"ALL")).toUpperCase();
+ if(!["CHURCH","ALL","OTHERS"].includes(audience))return out({error:"Choose Church, All churches or Others."},400,h);
+ if(audience==="CHURCH"&&!requestedChurch)return out({error:"Choose a church to view church-specific content."},400,h);
  const config={
-  songs:{sheet:"Songs",table:"songs",fields:["id","church_id","title","language","lyrics","audio_url","video_url","status","created_at"],search:"title"},
-  quotes:{sheet:"Quotes",table:null,fields:["id","church_id","quote_text","author","language","status","created_at"],search:"quote_text"},
-  events:{sheet:"Events",table:"events",fields:["id","church_id","title","description","start_at","end_at","venue","status","created_at"],search:"title"},
-  verses:{table:"daily_verses",fields:["id","church_id","verse_date","reference","text","language","status","created_at"],search:"reference"},
-  quizzes:{table:"quizzes",fields:["id","church_id","title","activity_type","description","question_text","answer_options","game_style","starts_at","ends_at","status","created_at"],search:"title"},
-  groups:{table:"groups_data",fields:["id","church_id","name","description","meeting_day","meeting_time","is_active","created_at"],search:"name"},
-  audiobooks:{table:"media_library",mediaType:"AUDIOBOOK",fields:["id","church_id","title","media_type","description","author","language","cover_image_url","media_url","external_url","duration_seconds","status","created_at"],search:"title"},
-  videos:{table:"media_library",mediaType:"VIDEO",fields:["id","church_id","title","media_type","description","author","language","cover_image_url","media_url","external_url","duration_seconds","status","created_at"],search:"title"}
+  songs:{sheet:"Songs",table:"songs",kind:"songs",fields:["id","church_id","title","language","lyrics","audio_url","video_url","status","created_at","audience_scope"],search:"title"},
+  quotes:{sheet:"Quotes",table:null,kind:"quotes",fields:["id","church_id","quote_text","author","language","status","created_at","audience_scope"],search:"quote_text"},
+  events:{sheet:"Events",table:"events",kind:"events",fields:["id","church_id","title","description","start_at","end_at","venue","status","created_at","audience_scope"],search:"title"},
+  verses:{table:"daily_verses",kind:"verses",fields:["id","church_id","verse_date","reference","text","language","status","created_at","audience_scope"],search:"reference"},
+  quizzes:{table:"quizzes",kind:"quizzes",fields:["id","church_id","title","activity_type","description","question_text","answer_options","game_style","starts_at","ends_at","status","created_at","audience_scope"],search:"title"},
+  groups:{table:"groups_data",kind:"groups",fields:["id","church_id","name","description","meeting_day","meeting_time","is_active","created_at","audience_scope"],search:"name"},
+  audiobooks:{table:"media_library",kind:"audiobooks",mediaType:"AUDIOBOOK",fields:["id","church_id","title","media_type","description","author","language","cover_image_url","media_url","external_url","duration_seconds","status","created_at","audience_scope"],search:"title"},
+  videos:{table:"media_library",kind:"videos",mediaType:"VIDEO",fields:["id","church_id","title","media_type","description","author","language","cover_image_url","media_url","external_url","duration_seconds","status","created_at","audience_scope"],search:"title"}
  };
  const item=config[type];if(!item)return out({error:"Choose songs, quotes, events, verses, quizzes, groups, audiobooks or videos."},400,h);
  const limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit"))||50));
+ const acceptsAudience=(scope,churchId)=>{
+  const normalized=String(scope||"CHURCH").toUpperCase();
+  if(audience==="ALL")return normalized==="ALL"||normalized==="CHURCH";
+  if(audience==="OTHERS")return normalized==="ALL"||normalized==="OTHERS";
+  return normalized==="ALL"||(normalized==="CHURCH"&&String(churchId||"")===requestedChurch);
+ };
  let rows=[];
  if(item.sheet&&sheetsEnabled(env)){
   try{
-   const filters={status:"PUBLISHED"};if(churchId)filters.church_id=churchId;if(language)filters.language=language;
-   const d=await sheetsCall(env,"list",{table:item.sheet,filters,q,sort_by:type==="events"?"start_at":"title",direction:"asc",limit});
-   rows=d.items||[];
+   const d=await sheetsCall(env,"list",{table:item.sheet,q,sort_by:type==="events"?"start_at":"title",direction:"asc",limit:1000});
+   const metadata=await env.DB.prepare("SELECT record_id,audience_scope,anchor_church_id FROM content_audiences WHERE record_type=?").bind(item.kind).all();
+   const scopeById=new Map((metadata.results||[]).map(x=>[String(x.record_id),x]));
+   rows=(d.items||[]).filter(x=>{
+    const saved=scopeById.get(String(x.id));
+    const scope=saved?.audience_scope||"CHURCH";
+    const church=saved?.anchor_church_id||x.church_id;
+    return acceptsAudience(scope,church)&&(!language||String(x.language||"")===language);
+   }).map(x=>({...x,audience_scope:scopeById.get(String(x.id))?.audience_scope||"CHURCH",church_id:(scopeById.get(String(x.id))?.audience_scope||"CHURCH")==="CHURCH"?x.church_id:null}));
   }catch(err){return out({error:err.message||"Published content is temporarily unavailable"},503,h)}
  }else{
   if(!item.table)return out({items:[],total:0,type,storage:"sheets_pending"},200,h);
   let sql="SELECT "+item.fields.join(",")+" FROM "+item.table+" WHERE "+(type==="groups"?"is_active=1":"status='PUBLISHED'"),args=[];
-  if(churchId){
-   if(["verses","quizzes","songs","audiobooks","videos"].includes(type)){sql+=" AND (church_id=? OR church_id IS NULL)";args.push(churchId)}
-   else {sql+=" AND church_id=?";args.push(churchId)}
-  }
+  if(audience==="CHURCH") {sql+=" AND (audience_scope='ALL' OR (audience_scope='CHURCH' AND church_id=?))";args.push(requestedChurch)}
+  else if(audience==="ALL")sql+=" AND audience_scope IN ('CHURCH','ALL')";
+  else sql+=" AND audience_scope IN ('OTHERS','ALL')";
   if(item.mediaType){sql+=" AND media_type=?";args.push(item.mediaType)}
   if(language&&type!=="events"&&type!=="groups"){sql+=" AND language=?";args.push(language)}
   if(q){sql+=" AND "+item.search+" LIKE ?";args.push("%"+q+"%")}
@@ -235,10 +249,10 @@ if(p==="/api/public/content"&&req.method==="GET"){
  }
  const safe=rows.filter(x=>type==="groups"?Number(x.is_active)!==0:String(x.status||"").toUpperCase()==="PUBLISHED").map(x=>{
   const record=Object.fromEntries(item.fields.map(k=>[k,x[k]??null]));
+  if(record.church_id===SYSTEM_CHURCH_ID)record.church_id=null;
   if(type==="quizzes")record.answer_options=String(x.answer_options||"").split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
   return record;
  });
-
  if(type==="quizzes"){
   for(const record of safe){
    const questionRows=await env.DB.prepare("SELECT id,position,question_text,question_type,answer_options,points,explanation FROM quiz_questions WHERE quiz_id=? ORDER BY position").bind(record.id).all();
@@ -251,7 +265,7 @@ if(p==="/api/public/content"&&req.method==="GET"){
    else record.questions=[];
   }
  }
- return out({items:safe,total:safe.length,type},200,h);
+ return out({items:safe,total:safe.length,type,audience},200,h);
 }
 if(p==="/api/public/prayer-requests"&&req.method==="POST"){
  const b=await req.json(),churchId=clean(b.church_id,64),requestText=clean(b.request_text,1500),displayName=clean(b.display_name,80);
