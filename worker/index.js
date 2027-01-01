@@ -557,26 +557,31 @@ if(adminPermRoute&&req.method==="PUT"){
 }
 
 if(p==="/api/notifications/send"&&req.method==="POST"){
- const b=await req.json(),churchId=clean(b.church_id,64),title=clean(b.title,120),message=clean(b.message,1000),screen=clean(b.target_screen,20).toLowerCase(),itemId=clean(b.target_item_id,100);
- if(!churchId||!title||!message)return out({error:"Choose a church and enter a notification title and message."},400,h);
- if(churchId!=="*"){const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1").bind(churchId).first();if(!church)return out({error:"The selected church is not active."},404,h);}
+ const b=await req.json(),requestedChurch=clean(b.church_id,64),scope=String(b.recipient_scope|| (requestedChurch==="*"?"ALL":requestedChurch?"CHURCH":"OTHERS")).toUpperCase(),title=clean(b.title,120),message=clean(b.message,1000),screen=clean(b.target_screen,20).toLowerCase(),itemId=clean(b.target_item_id,100);
+ if(!["CHURCH","ALL","OTHERS"].includes(scope)||!title||!message)return out({error:"Choose an audience and enter a notification title and message."},400,h);
  if(!["home","events","songs","quotes"].includes(screen))return out({error:"Choose a valid destination screen."},400,h);
- if(churchId==="*"&&itemId)return out({error:"Choose one specific church before linking a notification to an individual item."},400,h);
- if(u.role!=="MAIN_ADMIN"){
-  if(churchId==="*")return out({error:"Only Main Admin can send to all churches."},403,h);
-  const permission=await env.DB.prepare("SELECT can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='notifications'").bind(u.id,churchId).first();
-  if(!permission?.can_create)return out({error:"You do not have permission to create notification requests for this church."},403,h);
+ if(scope==="ALL"||scope==="OTHERS"){
+  if(u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can send notifications to All churches or Others."},403,h);
+  if(itemId)return out({error:"Specific published items can only be linked to one church notification."},400,h);
+ }else{
+  if(!requestedChurch||requestedChurch==="*")return out({error:"Choose one church for this notification."},400,h);
+  const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(requestedChurch).first();
+  if(!church)return out({error:"The selected church is not active."},404,h);
+  if(u.role!=="MAIN_ADMIN"){
+   const permission=await env.DB.prepare("SELECT can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='notifications'").bind(u.id,requestedChurch).first();
+   if(!permission?.can_create)return out({error:"You do not have permission to create notification requests for this church."},403,h);
+  }
  }
- let targetTitle=null;if(itemId){try{targetTitle=(await resolveNotificationItem(env,churchId,screen,itemId)).title}catch(err){return out({error:err.message||"The selected destination is unavailable."},400,h)}}
- const id=uid(),scope=churchId==="*"?"ALL":"CHURCH",storedChurch=churchId==="*"?null:churchId;
- const record={id,church_id:storedChurch,title,message,recipient_scope:scope,target_screen:screen,target_item_id:itemId||null,target_item_title:targetTitle};
+ const storedChurch=scope==="CHURCH"?requestedChurch:scope==="OTHERS"?SYSTEM_CHURCH_ID:null;
+ let targetTitle=null;if(itemId){try{targetTitle=(await resolveNotificationItem(env,requestedChurch,screen,itemId)).title}catch(err){return out({error:err.message||"The selected destination is unavailable."},400,h)}}
+ const id=uid(),record={id,church_id:storedChurch,title,message,recipient_scope:scope,target_screen:screen,target_item_id:itemId||null,target_item_title:targetTitle};
  if(u.role!=="MAIN_ADMIN"){
   await env.DB.prepare("INSERT INTO notification_requests(id,church_id,title,message,audience,status,requested_by,recipient_scope,target_screen,target_item_id,target_item_title) VALUES(?,?,?,?,?,'PENDING',?,?,?,?,?)").bind(id,storedChurch,title,message,"CHURCH",u.id,scope,screen,itemId||null,targetTitle).run();
   await audit(env,u,"REQUEST_NOTIFICATION","notification_request",id,{church_id:storedChurch,recipient_scope:scope,target_screen:screen,target_item_id:itemId||null},ip);
   return out({ok:true,id,status:"PENDING",message:"Request sent to Main Admin for approval."},201,h);
  }
  try{
-  await env.DB.prepare("INSERT INTO notification_requests(id,church_id,title,message,audience,status,requested_by,approved_by,recipient_scope,target_screen,target_item_id,target_item_title) VALUES(?,?,?,?,?,'SENDING',?,?, ?,?,?,?)").bind(id,storedChurch,title,message,"CHURCH",u.id,u.id,scope,screen,itemId||null,targetTitle).run();
+  await env.DB.prepare("INSERT INTO notification_requests(id,church_id,title,message,audience,status,requested_by,approved_by,recipient_scope,target_screen,target_item_id,target_item_title) VALUES(?,?,?,?,?,'SENDING',?,?, ?,?,?,?)").bind(id,storedChurch,title,message,scope==="ALL"?"ALL":"CHURCH",u.id,u.id,scope,screen,itemId||null,targetTitle).run();
  }catch(err){return out({error:"Notification could not be prepared."},400,h)}
  try{
   const delivery=await dispatchPush(env,record);
