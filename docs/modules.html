@@ -279,7 +279,8 @@ function permissionFor(key,churchId=activeChurchId()){
 }
 function canSeeModule(key){
  if(me?.role==='MAIN_ADMIN')return true;
- return permissions.some(p=>p.module_key===key&&(p.can_view||p.can_create));
+ const permission=permissionFor(key,activeChurchId());
+ return !!(permission.can_view||permission.can_create);
 }
 function canCreateCurrent(){
  if(me?.role==='MAIN_ADMIN')return true;
