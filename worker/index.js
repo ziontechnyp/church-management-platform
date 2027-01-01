@@ -80,8 +80,105 @@ async function resolveNotificationItem(env,churchId,screen,itemId){
  return {title:item.title||item.reference||"Selected item"};
 }
 async function auth(r,e){let t=(r.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");if(!t)return null;return e.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE s.token_hash=? AND s.expires_at>? AND u.is_active=1 AND (a.user_id IS NULL OR a.is_active=1)").bind(await th(t),new Date().toISOString()).first()}
+
+async function appAuth(req,env){
+ const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+ if(!token)return null;
+ return env.DB.prepare("SELECT u.id,u.church_id,u.name,u.email,u.phone,u.status FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.status='ACTIVE'")
+  .bind(await th(token),new Date().toISOString()).first();
+}
+async function makeAppSession(env,userId){
+ const token=enc(crypto.getRandomValues(new Uint8Array(32)));
+ const expiresAt=new Date(Date.now()+30*24*60*60*1000).toISOString();
+ await env.DB.prepare("INSERT INTO app_sessions(id,user_id,token_hash,expires_at,last_seen_at) VALUES(?,?,?,?,?)")
+  .bind(uid(),userId,await th(token),expiresAt,new Date().toISOString()).run();
+ return {token,expiresAt};
+}
 export default {async fetch(req,env){let origin=req.headers.get("Origin")||"",h=cors(origin,env);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:h});if(origin&&!allowedOrigins(env).has(origin))return out({error:"Origin not allowed"},403,h);let url=new URL(req.url),p=url.pathname,ip=req.headers.get("CF-Connecting-IP")||"";try{
 if(p==="/api/health")return out({ok:true},200,h);
+
+if(p==="/api/app/register"&&req.method==="POST"){
+ const b=await req.json(),churchId=clean(b.church_id,64),name=clean(b.name,100),email=clean(b.email,190).toLowerCase(),phone=clean(b.phone,40),password=String(b.password||"");
+ if(!churchId||name.length<2||! /^\S+@\S+\.\S+$/.test(email)||password.length<10)return out({error:"Choose your church, enter your name and a valid email, and use a password of at least 10 characters."},400,h);
+ const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1").bind(churchId).first();
+ if(!church)return out({error:"The selected church is not active."},404,h);
+ const emailHash=await th(email),requesterHash=ip?await th(ip):"";
+ const limits=await env.DB.prepare("SELECT COUNT(*) AS n FROM app_auth_attempts WHERE (email_hash=? OR (?<>'' AND requester_hash=?)) AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(emailHash,requesterHash,requesterHash).first();
+ if(Number(limits?.n||0)>=8)return out({error:"Too many account attempts. Please try again later."},429,h);
+ const exists=await env.DB.prepare("SELECT id FROM app_users WHERE email=?").bind(email).first();
+ if(exists){await env.DB.prepare("INSERT INTO app_auth_attempts(id,email_hash,requester_hash,succeeded) VALUES(?,?,?,0)").bind(uid(),emailHash,requesterHash||null).run();return out({error:"An account already exists for this email. Sign in instead."},409,h)}
+ const userId=uid();
+ try{await env.DB.prepare("INSERT INTO app_users(id,church_id,name,email,phone,password_hash) VALUES(?,?,?,?,?,?)").bind(userId,churchId,name,email,phone||null,await hash(password)).run()}
+ catch{return out({error:"Account could not be created. Check your details and try again."},400,h)}
+ await env.DB.prepare("INSERT INTO app_auth_attempts(id,email_hash,requester_hash,succeeded) VALUES(?,?,?,1)").bind(uid(),emailHash,requesterHash||null).run();
+ const session=await makeAppSession(env,userId);
+ return out({ok:true,token:session.token,expiresAt:session.expiresAt,user:{id:userId,church_id:churchId,name,email,phone}},201,h);
+}
+if(p==="/api/app/login"&&req.method==="POST"){
+ const b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");
+ if(!/^\S+@\S+\.\S+$/.test(email)||!password)return out({error:"Enter your email and password."},400,h);
+ const emailHash=await th(email),requesterHash=ip?await th(ip):"";
+ const limits=await env.DB.prepare("SELECT COUNT(*) AS n FROM app_auth_attempts WHERE (email_hash=? OR (?<>'' AND requester_hash=?)) AND succeeded=0 AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(emailHash,requesterHash,requesterHash).first();
+ if(Number(limits?.n||0)>=8)return out({error:"Too many sign-in attempts. Please try again later."},429,h);
+ const user=await env.DB.prepare("SELECT id,church_id,name,email,phone,password_hash,status FROM app_users WHERE email=?").bind(email).first();
+ const valid=Boolean(user&&user.status==="ACTIVE"&&await check(password,user.password_hash));
+ await env.DB.prepare("INSERT INTO app_auth_attempts(id,email_hash,requester_hash,succeeded) VALUES(?,?,?,?)").bind(uid(),emailHash,requesterHash||null,valid?1:0).run();
+ if(!valid)return out({error:"Invalid email or password."},401,h);
+ await env.DB.prepare("UPDATE app_users SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(user.id).run();
+ const session=await makeAppSession(env,user.id);
+ return out({ok:true,token:session.token,expiresAt:session.expiresAt,user:{id:user.id,church_id:user.church_id,name:user.name,email:user.email,phone:user.phone}},200,h);
+}
+if(p==="/api/app/me"&&(req.method==="GET"||req.method==="PATCH")){
+ const member=await appAuth(req,env);if(!member)return out({error:"Please sign in to your Zion account."},401,h);
+ if(req.method==="GET")return out({user:member},200,h);
+ const b=await req.json(),name=clean(b.name,100),phone=clean(b.phone,40);
+ if(name.length<2)return out({error:"Enter a name with at least two characters."},400,h);
+ await env.DB.prepare("UPDATE app_users SET name=?,phone=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(name,phone||null,member.id).run();
+ return out({ok:true,user:{...member,name,phone}},200,h);
+}
+if(p==="/api/app/logout"&&req.method==="POST"){
+ const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+ if(token)await env.DB.prepare("DELETE FROM app_sessions WHERE token_hash=?").bind(await th(token)).run();
+ return out({ok:true},200,h);
+}
+if(p==="/api/public/bible/translations"&&req.method==="GET"){
+ const result=await env.DB.prepare("SELECT id,code,name,language,license_name,license_url,copyright_notice,offline_download_allowed FROM bible_translations WHERE status='PUBLISHED' ORDER BY language,name").all();
+ return out({translations:result.results||[]},200,h);
+}
+if(p==="/api/public/bible/books"&&req.method==="GET"){
+ const translationId=clean(url.searchParams.get("translation_id"),64);
+ const translation=await env.DB.prepare("SELECT id FROM bible_translations WHERE id=? AND status='PUBLISHED'").bind(translationId).first();
+ if(!translation)return out({error:"Choose a published Bible translation."},404,h);
+ const result=await env.DB.prepare("SELECT id,book_order,name,abbreviation,chapter_count FROM bible_books WHERE translation_id=? ORDER BY book_order").bind(translationId).all();
+ return out({books:result.results||[]},200,h);
+}
+if(p==="/api/public/bible/chapter"&&req.method==="GET"){
+ const translationId=clean(url.searchParams.get("translation_id"),64),bookId=clean(url.searchParams.get("book_id"),64),chapter=Math.max(1,Math.min(200,Number(url.searchParams.get("chapter"))||1));
+ const translation=await env.DB.prepare("SELECT id,name,code,language,license_name,license_url,copyright_notice FROM bible_translations WHERE id=? AND status='PUBLISHED'").bind(translationId).first();
+ if(!translation)return out({error:"This Bible translation is not published."},404,h);
+ const book=await env.DB.prepare("SELECT id,name,book_order FROM bible_books WHERE id=? AND translation_id=?").bind(bookId,translationId).first();
+ if(!book)return out({error:"The selected Bible book was not found."},404,h);
+ const verses=await env.DB.prepare("SELECT id,chapter_number,verse_number,verse_text FROM bible_verses WHERE translation_id=? AND book_id=? AND chapter_number=? ORDER BY verse_number").bind(translationId,bookId,chapter).all();
+ return out({translation,book,chapter,verses:verses.results||[]},200,h);
+}
+if(p==="/api/public/bible/download"&&req.method==="GET"){
+ const translationId=clean(url.searchParams.get("translation_id"),64),offset=Math.max(0,Number(url.searchParams.get("offset"))||0),limit=Math.max(1,Math.min(500,Number(url.searchParams.get("limit"))||300));
+ const translation=await env.DB.prepare("SELECT id,code,name,language,license_name,license_url,copyright_notice,offline_download_allowed FROM bible_translations WHERE id=? AND status='PUBLISHED'").bind(translationId).first();
+ if(!translation)return out({error:"This Bible translation is not published."},404,h);
+ if(Number(translation.offline_download_allowed)!==1)return out({error:"The publisher has not enabled offline downloads for this translation."},403,h);
+ const totalRow=await env.DB.prepare("SELECT COUNT(*) AS n FROM bible_verses WHERE translation_id=?").bind(translationId).first();
+ const rows=await env.DB.prepare("SELECT v.id,v.book_id,b.book_order,b.name AS book_name,v.chapter_number,v.verse_number,v.verse_text FROM bible_verses v JOIN bible_books b ON b.id=v.book_id WHERE v.translation_id=? ORDER BY b.book_order,v.chapter_number,v.verse_number LIMIT ? OFFSET ?").bind(translationId,limit,offset).all();
+ const nextOffset=offset+(rows.results||[]).length,total=Number(totalRow?.n||0);
+ return out({translation,verses:rows.results||[],total,next_offset:nextOffset<total?nextOffset:null,complete:nextOffset>=total},200,h);
+}
+if(p==="/api/public/donation-settings"&&req.method==="GET"){
+ const churchId=clean(url.searchParams.get("church_id"),64);
+ if(!churchId)return out({configured:false},200,h);
+ const row=await env.DB.prepare("SELECT upi_vpa,payee_name,donation_note,suggested_amounts_json FROM donation_settings WHERE church_id=? AND status='ACTIVE'").bind(churchId).first();
+ if(!row)return out({configured:false},200,h);
+ let amounts=[];try{amounts=JSON.parse(row.suggested_amounts_json||"[]")}catch{}
+ return out({configured:true,upi_vpa:row.upi_vpa,payee_name:row.payee_name,donation_note:row.donation_note,suggested_amounts:amounts},200,h);
+}
 if(p==="/api/public/churches"&&req.method==="GET"){
  let rows=await env.DB.prepare("SELECT id,name,code,city,state,country,address_line1,address_line2,postal_code,website,latitude,longitude FROM churches WHERE is_active=1 ORDER BY name COLLATE NOCASE LIMIT 250").all();
  return out({churches:rows.results||[]},200,h);
@@ -140,6 +237,19 @@ if(p==="/api/public/content"&&req.method==="GET"){
   if(type==="quizzes")record.answer_options=String(x.answer_options||"").split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
   return record;
  });
+
+ if(type==="quizzes"){
+  for(const record of safe){
+   const questionRows=await env.DB.prepare("SELECT id,position,question_text,question_type,answer_options,points,explanation FROM quiz_questions WHERE quiz_id=? ORDER BY position").bind(record.id).all();
+   if(questionRows.results&&questionRows.results.length){
+    record.questions=questionRows.results.map(q=>{
+     let options=[];try{options=JSON.parse(q.answer_options||"[]")}catch{options=String(q.answer_options||"").split(/\r?\n/).filter(Boolean)}
+     return {id:q.id,position:q.position,question_text:q.question_text,question_type:q.question_type,answer_options:options,points:q.points,explanation:q.explanation};
+    });
+   }else if(record.question_text)record.questions=[{id:record.id+"_legacy",position:1,question_text:record.question_text,question_type:record.activity_type==="ANSWER"?"TEXT":"MCQ",answer_options:record.answer_options||[],points:1,explanation:null}];
+   else record.questions=[];
+  }
+ }
  return out({items:safe,total:safe.length,type},200,h);
 }
 if(p==="/api/public/prayer-requests"&&req.method==="POST"){
@@ -156,29 +266,111 @@ if(p==="/api/public/prayer-requests"&&req.method==="POST"){
  await env.DB.prepare("INSERT INTO prayer_requests(id,church_id,display_name,request_text,is_private,status,requester_hash) VALUES(?,?,?,?,?,'PENDING',?)").bind(id,churchId,displayName||null,requestText,isPrivate,requesterHash).run();
  return out({ok:true,id,status:"PENDING",message:"Your prayer request was sent privately to the church team."},201,h);
 }
+
 const quizSubmit=p.match(/^\/api\/public\/quizzes\/([0-9a-f-]+)\/submit$/i);
 if(quizSubmit&&req.method==="POST"){
- const b=await req.json(),answer=clean(b.answer,1200),participantName=clean(b.participant_name,80);
- if(!answer)return out({error:"Choose or enter an answer before submitting."},400,h);
- const quiz=await env.DB.prepare("SELECT id,church_id,activity_type,question_text,answer_options,correct_answer,game_style,status,starts_at,ends_at FROM quizzes WHERE id=?").bind(quizSubmit[1]).first();
+ const b=await req.json(),participantName=clean(b.participant_name,80),answers=Array.isArray(b.answers)?b.answers:[];
+ const quiz=await env.DB.prepare("SELECT id,church_id,status,starts_at,ends_at,question_text,answer_options,correct_answer,activity_type FROM quizzes WHERE id=?").bind(quizSubmit[1]).first();
  if(!quiz||String(quiz.status).toUpperCase()!=="PUBLISHED")return out({error:"This quiz is not available."},404,h);
  const now=new Date().toISOString();
  if(quiz.starts_at&&quiz.starts_at>now)return out({error:"This quiz has not started yet."},409,h);
  if(quiz.ends_at&&quiz.ends_at<now)return out({error:"This quiz is closed."},410,h);
  const requesterHash=ip?await th(ip):null;
  if(requesterHash){
-  const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM quiz_attempts WHERE quiz_id=? AND requester_hash=? AND submitted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(quiz.id,requesterHash).first();
+  const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM quiz_submissions WHERE quiz_id=? AND requester_hash=? AND submitted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(quiz.id,requesterHash).first();
   if(Number(recent?.n||0)>=20)return out({error:"This device has reached the quiz attempt limit. Try again later."},429,h);
  }
+ let questionRows=await env.DB.prepare("SELECT id,position,question_text,question_type,answer_options,correct_answer,points,explanation FROM quiz_questions WHERE quiz_id=? ORDER BY position").bind(quiz.id).all();
+ let questions=questionRows.results||[];
+ const legacy=questions.length===0;
+ if(legacy&&quiz.question_text){
+  let options=[];try{options=JSON.parse(quiz.answer_options||"[]")}catch{options=String(quiz.answer_options||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
+  questions=[{id:quiz.id+"_legacy",position:1,question_text:quiz.question_text,question_type:quiz.activity_type==="ANSWER"?"TEXT":"MCQ",answer_options:JSON.stringify(options),correct_answer:quiz.correct_answer,points:1}];
+ }
+ if(!questions.length)return out({error:"This quiz has no questions yet."},409,h);
+ const submitted=answers.length?answers:[{question_id:questions[0].id,answer:b.answer}];
+ if(submitted.length!==questions.length)return out({error:"Answer every question before submitting."},400,h);
  const normalize=value=>clean(String(value||""),1200).toLocaleLowerCase().replace(/^[a-d][.)]\s*/,"").replace(/\s+/g," ").trim();
- const isCorrect=normalize(answer)===normalize(quiz.correct_answer);
- const id=uid();
- await env.DB.prepare("INSERT INTO quiz_attempts(id,quiz_id,church_id,participant_name,answer_text,is_correct,requester_hash) VALUES(?,?,?,?,?,?,?)").bind(id,quiz.id,quiz.church_id,participantName||null,answer,isCorrect?1:0,requesterHash).run();
- return out({ok:true,correct:isCorrect,score:isCorrect?1:0,total:1,feedback:isCorrect?"Correct answer. Well done!":"Not quite. Keep learning and try the next activity."},200,h);
+ let score=0,maxScore=0,correctCount=0;
+ for(let index=0;index<questions.length;index++){
+  const q=questions[index],sent=submitted.find(x=>String(x.question_id||"")===String(q.id))||submitted[index],value=clean(sent?.answer,1200);
+  if(!value)return out({error:"Answer every question before submitting."},400,h);
+  const correct=normalize(value)===normalize(q.correct_answer),points=Math.max(1,Number(q.points)||1);
+  maxScore+=points;if(correct){score+=points;correctCount++;}
+ }
+ const member=await appAuth(req,env),submissionId=uid();
+ await env.DB.prepare("INSERT INTO quiz_submissions(id,quiz_id,church_id,app_user_id,participant_name,score,max_score,requester_hash) VALUES(?,?,?,?,?,?,?,?)")
+  .bind(submissionId,quiz.id,quiz.church_id,member?.id||null,member?.name||participantName||null,score,maxScore,requesterHash).run();
+ if(!legacy){
+  await env.DB.batch(questions.map((q,index)=>{
+   const sent=submitted.find(x=>String(x.question_id||"")===String(q.id))||submitted[index],value=clean(sent?.answer,1200),correct=normalize(value)===normalize(q.correct_answer),points=Math.max(1,Number(q.points)||1);
+   return env.DB.prepare("INSERT INTO quiz_submission_answers(id,submission_id,question_id,answer_text,is_correct,points_awarded) VALUES(?,?,?,?,?,?)")
+    .bind(uid(),submissionId,q.id,value,correct?1:0,correct?points:0);
+  }));
+ }else{
+  const value=clean(submitted[0]?.answer||b.answer,1200),correct=score===maxScore;
+  await env.DB.prepare("INSERT INTO quiz_attempts(id,quiz_id,church_id,participant_name,answer_text,is_correct,requester_hash) VALUES(?,?,?,?,?,?,?)")
+   .bind(uid(),quiz.id,quiz.church_id,member?.name||participantName||null,value,correct?1:0,requesterHash).run();
+ }
+ return out({ok:true,submission_id:submissionId,correct:score===maxScore,score,max_score:maxScore,correct_count:correctCount,total_questions:questions.length,feedback:"Your answers have been checked."},200,h);
 }
 if(p==="/api/setup"&&req.method==="POST"){if(!env.BOOTSTRAP_TOKEN||req.headers.get("X-Bootstrap-Token")!==env.BOOTSTRAP_TOKEN)return out({error:"Unauthorized"},401,h);let c=await env.DB.prepare("SELECT COUNT(*) n FROM users").first();if(c.n)return out({error:"Setup already completed"},409,h);let b=await req.json(),name=clean(b.name,100),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||password.length<12)return out({error:"Enter a valid name, email and password of at least 12 characters"},400,h);let id=uid();await env.DB.prepare("INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)").bind(id,name,email,await hash(password)).run();await audit(env,{id},"CREATE","user",id,{email},ip);return out({ok:true,message:"Admin created; delete BOOTSTRAP_TOKEN now"},201,h)}
 if(p==="/api/login"&&req.method==="POST"){let b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||""),u=await env.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role,u.password_hash FROM users u LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE u.email=? AND u.is_active=1 AND (a.user_id IS NULL OR a.is_active=1)").bind(email).first();if(!u||!await check(password,u.password_hash))return out({error:"Invalid email or password"},401,h);let t=enc(crypto.getRandomValues(new Uint8Array(32))),ex=new Date(Date.now()+28800000).toISOString();await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(uid(),u.id,await th(t),ex).run();return out({token:t,user:{id:u.id,name:u.name,email:u.email,role:u.role},expiresAt:ex},200,h)}
 let u=await auth(req,env);if(!u)return out({error:"Authentication required"},401,h);
+if(p==="/api/storage/status"&&req.method==="GET"){
+if(p==="/api/admin/bible/translations"&&req.method==="POST"){
+ if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
+ const b=await req.json(),code=clean(b.code,32).toUpperCase(),name=clean(b.name,120),language=clean(b.language,40),licenseName=clean(b.license_name,160),licenseUrl=clean(b.license_url,500),copyrightNotice=clean(b.copyright_notice,500);
+ if(!/^[A-Z0-9_-]{2,32}$/.test(code)||name.length<2||!language||!licenseName)return out({error:"Provide a translation code, name, language and licence name."},400,h);
+ const offline=b.offline_download_allowed===true;
+ let existing=await env.DB.prepare("SELECT id FROM bible_translations WHERE code=?").bind(code).first(),id=existing?.id||uid();
+ if(existing)await env.DB.prepare("UPDATE bible_translations SET name=?,language=?,license_name=?,license_url=?,copyright_notice=?,offline_download_allowed=?,status='DRAFT',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(name,language,licenseName,licenseUrl||null,copyrightNotice||null,offline?1:0,id).run();
+ else await env.DB.prepare("INSERT INTO bible_translations(id,code,name,language,license_name,license_url,copyright_notice,offline_download_allowed,status) VALUES(?,?,?,?,?,?,?,?, 'DRAFT')").bind(id,code,name,language,licenseName,licenseUrl||null,copyrightNotice||null,offline?1:0).run();
+ return out({ok:true,translation_id:id},200,h);
+}
+if(p==="/api/admin/bible/books"&&req.method==="POST"){
+ if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
+ const b=await req.json(),translationId=clean(b.translation_id,64),books=Array.isArray(b.books)?b.books:[];
+ const translation=await env.DB.prepare("SELECT id FROM bible_translations WHERE id=?").bind(translationId).first();
+ if(!translation||!books.length||books.length>100)return out({error:"Choose a translation and supply up to 100 books."},400,h);
+ const ids=[];
+ for(const book of books){
+  const bookOrder=Number(book?.book_order),bookName=clean(book?.name,80),chapters=Math.max(1,Math.min(200,Number(book?.chapter_count)||1));
+  if(!Number.isInteger(bookOrder)||bookOrder<1||!bookName)return out({error:"Every book needs an order number and name."},400,h);
+  const existing=await env.DB.prepare("SELECT id FROM bible_books WHERE translation_id=? AND (book_order=? OR name=?)").bind(translationId,bookOrder,bookName).first();
+  const id=existing?.id||uid();
+  await env.DB.prepare("INSERT INTO bible_books(id,translation_id,book_order,name,abbreviation,chapter_count) VALUES(?,?,?,?,?,?) ON CONFLICT(translation_id,book_order) DO UPDATE SET name=excluded.name,abbreviation=excluded.abbreviation,chapter_count=excluded.chapter_count").bind(id,translationId,bookOrder,bookName,clean(book.abbreviation,20)||null,chapters).run();
+  const saved=await env.DB.prepare("SELECT id FROM bible_books WHERE translation_id=? AND book_order=?").bind(translationId,bookOrder).first();
+  ids.push({book_order:bookOrder,book_id:saved.id,name:bookName});
+ }
+ return out({ok:true,books:ids},200,h);
+}
+if(p==="/api/admin/bible/verses/import"&&req.method==="POST"){
+ if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
+ const b=await req.json(),translationId=clean(b.translation_id,64),bookId=clean(b.book_id,64),verses=Array.isArray(b.verses)?b.verses:[];
+ const book=await env.DB.prepare("SELECT id FROM bible_books WHERE id=? AND translation_id=?").bind(bookId,translationId).first();
+ if(!book||!verses.length||verses.length>500)return out({error:"Choose a valid book and send between 1 and 500 verses per batch."},400,h);
+ const statements=[];
+ for(const v of verses){
+  const chapter=Number(v.chapter_number),verse=Number(v.verse_number),verseText=clean(v.verse_text,3000);
+  if(!Number.isInteger(chapter)||chapter<1||!Number.isInteger(verse)||verse<1||!verseText)return out({error:"Every verse needs a chapter, verse number and text."},400,h);
+  statements.push(env.DB.prepare("INSERT INTO bible_verses(id,translation_id,book_id,chapter_number,verse_number,verse_text) VALUES(?,?,?,?,?,?) ON CONFLICT(book_id,chapter_number,verse_number) DO UPDATE SET verse_text=excluded.verse_text").bind(uid(),translationId,bookId,chapter,verse,verseText));
+ }
+ await env.DB.batch(statements);
+ return out({ok:true,imported:verses.length},200,h);
+}
+const biblePublish=p.match(/^\/api\/admin\/bible\/translations\/([0-9a-f-]+)\/publish$/i);
+if(biblePublish&&req.method==="POST"){
+ if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
+ const translation=await env.DB.prepare("SELECT id,license_name FROM bible_translations WHERE id=?").bind(biblePublish[1]).first();
+ if(!translation)return out({error:"Translation not found."},404,h);
+ const books=await env.DB.prepare("SELECT COUNT(*) AS n FROM bible_books WHERE translation_id=?").bind(translation.id).first();
+ const verses=await env.DB.prepare("SELECT COUNT(*) AS n FROM bible_verses WHERE translation_id=?").bind(translation.id).first();
+ if(!Number(books?.n)||!Number(verses?.n))return out({error:"Import books and verses before publishing."},409,h);
+ await env.DB.prepare("UPDATE bible_translations SET status='PUBLISHED',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(translation.id).run();
+ return out({ok:true,books:Number(books.n),verses:Number(verses.n)},200,h);
+}
+
 if(p==="/api/storage/status"&&req.method==="GET"){
  if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
  const configured=Boolean(env.SHEETS_API_URL&&env.SHEETS_API_SECRET);
@@ -271,7 +463,7 @@ if(p==="/api/admins/from-member"&&req.method==="POST"){
  const name=clean(member.name,100),email=clean(member.email,190).toLowerCase();
  if(name.length<2||!/^\S+@\S+\.\S+$/.test(email))return out({error:"This member needs a valid email address. Update the member record first."},400,h);
  const assignments=Array.isArray(b.assignments)?b.assignments:[];
- const validModules=new Set(["dashboard","members","groups","attendance","events","songs","quotes","verses","quizzes","tests","finance","reports","notifications","settings","media","prayer_requests"]),seen=new Set();
+ const validModules=new Set(["dashboard","members","groups","attendance","events","songs","quotes","verses","quizzes","tests","finance","reports","notifications","settings","media","prayer_requests","donations"]),seen=new Set();
  if(!assignments.length||assignments.length>100)return out({error:"Choose a role and a valid church scope"},400,h);
  for(const a of assignments){
   if(!a.church_id||!validModules.has(a.module_key))return out({error:"The selected role contains an invalid church or module"},400,h);
@@ -319,7 +511,7 @@ if(adminPermRoute&&req.method==="PUT"){
  if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
  let target=await env.DB.prepare("SELECT user_id FROM admin_accounts WHERE user_id=?").bind(adminPermRoute[1]).first();if(!target)return out({error:"Small Admin not found"},404,h);
  let b=await req.json(),items=Array.isArray(b.assignments)?b.assignments:[];if(items.length>100)return out({error:"Too many assignments"},400,h);
- const validModules=new Set(["dashboard","members","groups","attendance","events","songs","quotes","verses","quizzes","tests","finance","reports","notifications","settings","media","prayer_requests"]);
+ const validModules=new Set(["dashboard","members","groups","attendance","events","songs","quotes","verses","quizzes","tests","finance","reports","notifications","settings","media","prayer_requests","donations"]);
  for(const a of items){if(!a.church_id||!validModules.has(a.module_key))return out({error:"Each permission needs a valid church and module"},400,h);let ch=await env.DB.prepare("SELECT id FROM churches WHERE id=?").bind(a.church_id).first();if(!ch)return out({error:"A selected church does not exist"},400,h)}
  let old=await env.DB.prepare("SELECT * FROM admin_assignments WHERE user_id=?").bind(target.user_id).all();
  let stmts=[env.DB.prepare("DELETE FROM admin_assignments WHERE user_id=?").bind(target.user_id)];
@@ -422,6 +614,7 @@ songs:{table:"songs",fields:["church_id","title","language","lyrics","audio_url"
 quotes:{table:"quotes",fields:["church_id","quote_text","author","language","status"]},
 verses:{table:"daily_verses",fields:["church_id","verse_date","reference","text","language","status"]},
 quizzes:{table:"quizzes",fields:["church_id","title","activity_type","description","question_text","answer_options","correct_answer","game_style","status","starts_at","ends_at"]},
+donations:{table:"donation_settings",fields:["church_id","upi_vpa","payee_name","donation_note","suggested_amounts_json","status"]},
  media:{table:"media_library",fields:["church_id","title","media_type","description","author","language","cover_image_url","media_url","external_url","duration_seconds","status"]},
  prayer_requests:{table:"prayer_requests",fields:["church_id","display_name","request_text","is_private","status","review_note"]},
 finance:{table:"finance_entries",fields:["church_id","entry_type","category","amount_minor","currency","entry_date","description","event_id"]},
@@ -444,6 +637,7 @@ if(p==="/api/finance/events"&&req.method==="GET"){
 let mm=p.match(/^\/api\/modules\/([a-z]+)$/);
 if(mm&&moduleDefs[mm[1]]){
  const def=moduleDefs[mm[1]];
+ if(mm[1]==="donations"&&u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
  let scopedChurch=null;
  if(u.role!=="MAIN_ADMIN"){
   if(["assignments","approvals"].includes(mm[1]))return out({error:"Access denied"},403,h);
@@ -472,6 +666,45 @@ if(mm&&moduleDefs[mm[1]]){
   return out({items:rows.results},200,h);
  }
  if(req.method==="POST"){
+
+  if(mm[1]==="quizzes"){
+   const b=await req.json(),title=clean(b.title,180),churchId=clean(b.church_id||scopedChurch,64),questions=Array.isArray(b.questions)?b.questions:[];
+   if(!title||!churchId||questions.length<1||questions.length>50)return out({error:"A quiz needs a title, church and between 1 and 50 questions."},400,h);
+   const checked=[];
+   for(let i=0;i<questions.length;i++){
+    const q=questions[i]||{},questionText=clean(q.question_text||q.question,2000),type=String(q.question_type||"MCQ").toUpperCase();
+    const options=Array.isArray(q.answer_options)?q.answer_options.map(x=>clean(String(x),200)).filter(Boolean):[];
+    const correct=clean(q.correct_answer,500),points=Math.max(1,Math.min(100,Number(q.points)||1));
+    if(!questionText||!["MCQ","TRUE_FALSE","TEXT"].includes(type)||!correct)return out({error:"Question "+(i+1)+" needs text, a supported type and a correct answer."},400,h);
+    if(type==="MCQ"&&options.length<2)return out({error:"Question "+(i+1)+" needs at least two answer choices."},400,h);
+    if(type==="TRUE_FALSE"&&options.length===0)options.push("True","False");
+    if(type==="TRUE_FALSE"&&options.length!==2)return out({error:"True/False questions must have exactly two choices."},400,h);
+    if(type==="MCQ"&&!options.some(x=>x.toLowerCase()===correct.toLowerCase()||x.toLowerCase().startsWith(correct.toLowerCase()+". ")))return out({error:"The correct answer for question "+(i+1)+" must match one of its choices."},400,h);
+    checked.push({questionText,type,options,correct,points,explanation:clean(q.explanation,1000)});
+   }
+   const id=uid(),first=checked[0],starts=clean(b.starts_at,40),ends=clean(b.ends_at,40),status=["DRAFT","PUBLISHED","ARCHIVED"].includes(String(b.status).toUpperCase())?String(b.status).toUpperCase():"DRAFT";
+   try{
+    await env.DB.prepare("INSERT INTO quizzes(id,church_id,title,activity_type,description,question_text,answer_options,correct_answer,game_style,status,starts_at,ends_at) VALUES(?,?,?,'MULTI',?,?,?,?,?,?,?,?)")
+     .bind(id,churchId,title,clean(b.description,2000)||null,first.questionText,first.options.join("\n"),first.correct,null,status,starts||null,ends||null).run();
+    await env.DB.batch(checked.map((q,index)=>env.DB.prepare("INSERT INTO quiz_questions(id,quiz_id,position,question_text,question_type,answer_options,correct_answer,points,explanation) VALUES(?,?,?,?,?,?,?,?,?)")
+     .bind(uid(),id,index+1,q.questionText,q.type,JSON.stringify(q.options),q.correct,q.points,q.explanation||null)));
+   }catch(err){return out({error:"The quiz could not be saved. Check the selected church and question details."},400,h)}
+   await audit(env,u,"CREATE","quiz",id,{questions:checked.length},ip);
+   return out({ok:true,id,question_count:checked.length},201,h);
+  }
+  if(mm[1]==="donations"){
+   if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
+   const b=await req.json(),churchId=clean(b.church_id,64),vpa=clean(b.upi_vpa,128),payee=clean(b.payee_name,100);
+   if(!churchId||!/^[-A-Za-z0-9._]{2,128}@[A-Za-z0-9.-]{2,64}$/.test(vpa)||payee.length<2)return out({error:"Choose a church and enter a valid UPI ID and payee name."},400,h);
+   const amounts=Array.isArray(b.suggested_amounts)?b.suggested_amounts.map(Number).filter(x=>Number.isInteger(x)&&x>=1&&x<=100000):[100,200,500,1000];
+   const existing=await env.DB.prepare("SELECT id FROM donation_settings WHERE church_id=?").bind(churchId).first();
+   if(existing)await env.DB.prepare("UPDATE donation_settings SET upi_vpa=?,payee_name=?,donation_note=?,suggested_amounts_json=?,status=?,updated_by=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+    .bind(vpa,payee,clean(b.donation_note,120)||"Donation to Zion Gospel Ministries",JSON.stringify(amounts),b.status==="INACTIVE"?"INACTIVE":"ACTIVE",u.id,existing.id).run();
+   else await env.DB.prepare("INSERT INTO donation_settings(id,church_id,upi_vpa,payee_name,donation_note,suggested_amounts_json,status,updated_by) VALUES(?,?,?,?,?,?,?,?)")
+    .bind(uid(),churchId,vpa,payee,clean(b.donation_note,120)||"Donation to Zion Gospel Ministries",JSON.stringify(amounts),"ACTIVE",u.id).run();
+   await audit(env,u,"UPDATE","donation_settings",churchId,{upi_vpa:vpa},ip);
+   return out({ok:true},200,h);
+  }
   if(sheetsModuleTables[mm[1]]&&sheetsEnabled(env)){
    let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
    if(!keys.length)return out({error:"Enter module data"},400,h);
