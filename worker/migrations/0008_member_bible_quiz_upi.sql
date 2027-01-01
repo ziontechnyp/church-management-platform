@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS donation_settings (
   donation_note TEXT NOT NULL DEFAULT 'Donation to Zion Gospel Ministries',
   suggested_amounts_json TEXT NOT NULL DEFAULT '[100,200,500,1000]',
   status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(status IN ('ACTIVE','INACTIVE')),
+  created_at TEXT NOT NULL DEFAULT(strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_by TEXT REFERENCES users(id),
   updated_at TEXT NOT NULL DEFAULT(strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
