@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bible translation import | Zion Admin</title><link rel="stylesheet" href="css/app.css"><link rel="stylesheet" href="css/admin.css"><script src="js/config.js"></script><script src="js/admin-shell.js" defer></script>
+<style>.wrap{max-width:1050px;margin:28px auto;padding:0 24px}.field{display:flex;flex-direction:column;gap:6px;margin:12px 0}.field input,.field textarea{width:100%;padding:11px;border:1px solid #d5dedb;border-radius:10px;font:inherit}.notice{background:#fff8e8;border:1px solid #f0ddb5;border-radius:12px;padding:14px;color:#604c25}.status{white-space:pre-wrap;color:#17614f;min-height:24px}</style></head><body>
+<div class="layout"><aside class="side"><a class="brand" href="dashboard.html"><span class="brand-mark">Z</span><span class="brand-copy">Zion Admin<small>Church workspace</small></span></a><div class="nav-section">Workspace</div><a href="dashboard.html">⌂ Overview</a><a href="churches.html">▦ Churches</a><a href="members.html">♙ Members</a><div class="nav-section">People & operations</div><a href="admins.html">♧ Admin roles</a><a href="attendance.html">✓ Attendance</a><a href="modules.html">▤ Church content</a><a href="approvals.html">◷ Requests & approvals</a><a href="quiz-builder.html">? Multi-question quizzes</a><a href="bible-import.html">✝ Bible translation import</a><a href="donations.html">₹ UPI donations</a></aside>
+<main class="main"><header><b>Bible translation library</b><button id="out" class="secondary">Sign out</button></header><section class="content wrap"><div class="eyebrow">SCRIPTURE LIBRARY</div><h1>Import an authorised Bible translation</h1><p class="muted">Upload a JSON file containing the translation licence, books and verses. The importer uploads verses in batches and publishes only after validation.</p>
+<div class="notice"><b>Copyright and distribution requirement</b><p>Only import Bible text that Zion is legally authorised to reproduce and offer for offline download. Record the correct licence and copyright notice. Do not upload copyrighted translation text without permission.</p></div>
+<article class="card"><label class="field">Translation JSON file<input id="file" type="file" accept=".json,application/json"></label><label><input id="rights" type="checkbox"> I confirm that Zion has permission to store, publish and permit offline downloads of this translation.</label><button id="import" class="primary" type="button">Import and publish translation</button><p id="status" class="status" role="status"></p></article>
+<h2>Expected JSON structure</h2><pre class="card" style="overflow:auto">{
+  "translation": {
+    "code": "MYTEL",
+    "name": "Translation name",
+    "language": "Telugu",
+    "license_name": "Licence / permission",
+    "license_url": "https://...",
+    "copyright_notice": "Copyright notice",
+    "offline_download_allowed": true
+  },
+  "books": [{
+    "book_order": 1,
+    "name": "Genesis",
+    "abbreviation": "Gen",
+    "chapter_count": 50,
+    "verses": [{
+      "chapter_number": 1,
+      "verse_number": 1,
+      "verse_text": "Verse text"
+    }]
+  }]
+}</pre></section></main></div>
+<script>
+const API=APP_CONFIG.API_BASE_URL,token=sessionStorage.getItem('cmp_session'),$=id=>document.getElementById(id);
+if(!token)location.href='index.html';
+async function api(path,body){const r=await fetch(API+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d}
+$('import').onclick=async()=>{let file=$('file').files[0];if(!file)return $('status').textContent='Select a JSON file first.';if(!$('rights').checked)return $('status').textContent='Confirm that you have offline distribution rights first.';
+const button=$('import');button.disabled=true;$('status').textContent='Reading translation file…';
+try{const data=JSON.parse(await file.text()),t=data.translation||{},books=data.books||[];if(!books.length)throw new Error('The JSON contains no books.');
+const meta=await api('/api/admin/bible/translations',{code:t.code,name:t.name,language:t.language,license_name:t.license_name,license_url:t.license_url,copyright_notice:t.copyright_notice,offline_download_allowed:t.offline_download_allowed===true});
+const bookResult=await api('/api/admin/bible/books',{translation_id:meta.translation_id,books:books.map(b=>({book_order:b.book_order,name:b.name,abbreviation:b.abbreviation,chapter_count:b.chapter_count}))});
+let total=0;
+for(const book of books){const saved=bookResult.books.find(x=>Number(x.book_order)===Number(book.book_order));if(!saved)throw new Error('Could not map book '+book.name);const verses=book.verses||[];for(let offset=0;offset<verses.length;offset+=500){const batch=verses.slice(offset,offset+500).map(v=>({chapter_number:v.chapter_number,verse_number:v.verse_number,verse_text:v.verse_text}));await api('/api/admin/bible/verses/import',{translation_id:meta.translation_id,book_id:saved.book_id,verses:batch});total+=batch.length;$('status').textContent='Imported '+total+' verses…';}}
+const published=await api('/api/admin/bible/translations/'+meta.translation_id+'/publish',{});$('status').textContent='Published '+t.name+'. '+published.books+' books and '+published.verses+' verses are now available for the Bible reader and offline download.';
+}catch(e){$('status').textContent='Import stopped: '+e.message}finally{button.disabled=false}};
+$('out').onclick=()=>{sessionStorage.removeItem('cmp_session');location.href='index.html'};
+</script></body></html>
