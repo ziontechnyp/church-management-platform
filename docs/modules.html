@@ -244,7 +244,7 @@ const defs={
   },
  notifications:{
   label:'Push notifications',category:'Member activities',icon:'✉',
-  description:'Send a real device notification to people who enabled notifications for the selected church. Tapping it opens the screen or content you choose.',
+  description:'Send a real device notification to people who enabled notifications for one church, all churches or Others. Tapping it opens the screen or content you choose.',
   help:'Main Admin sends immediately. Small Admin requests are sent to Main Admin for approval before delivery.',
   churchRequired:true,
   fields:[
@@ -466,7 +466,7 @@ function renderForm(){
  $('save').hidden=!canSave;
  $('save').textContent=editingRecord?'Save changes':(current==='notifications'?'Send notification':'Save record');
  $('cancelEdit').hidden=!editingRecord;
- $('scopeNote').textContent=current==='notifications'?'Select one church or all churches. Only devices that enabled notifications for those churches will receive the message. Main Admin sends immediately; Small Admin requests need approval.':(activeChurchId()==='*'?'All churches are selected. Choose a church in the form when this record belongs to one church.':'New records will be saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'the selected church')+'.');
+ $('scopeNote').textContent=current==='notifications'?'Choose one church, all churches or Others (people without a church). Only registered devices in that audience receive it. Main Admin sends immediately; Small Admin requests need approval.':(activeChurchId()==='*'?'All churches are selected. Choose a church in the form when this record belongs to one church.':'New records will be saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'the selected church')+'.');
  formMessage('');
  if(editingRecord){
   for(const field of def.fields){
