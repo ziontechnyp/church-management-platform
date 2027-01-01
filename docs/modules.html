@@ -476,6 +476,9 @@ function renderForm(){
    element.value=editingRecord[field.key]??'';
   }
   const churchInput=$('entry').elements.church_id;if(churchInput)churchInput.value=editingRecord.church_id||'';
+  const audienceInput=$('entry').elements.audience_scope||$('entry').elements.recipient_scope;
+  if(audienceInput)audienceInput.value=editingRecord.audience_scope||editingRecord.recipient_scope||'CHURCH';
+  syncAudience();
  }
 }
 function openModule(key){
