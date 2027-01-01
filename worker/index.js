@@ -798,4 +798,4 @@ if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
  try{await env.DB.prepare("UPDATE "+def.table+" SET "+keys.map(k=>k+"=?").join(",")+" WHERE id=?").bind(...vals,old.id).run()}catch{return out({error:"Record could not be updated. Check required fields."},400,h)}
  await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)
 }
-return out({error:"Not found"},404,h)}}catch(error){console.error("Zion API request failed",error);return out({error:"A server error occurred while processing this request. Please retry."},500,h);}}};
+return out({error:"Not found"},404,h)}catch(error){console.error("Zion API request failed",error);return out({error:"A server error occurred while processing this request. Please retry."},500,h);}}};
