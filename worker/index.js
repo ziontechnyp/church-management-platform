@@ -664,6 +664,13 @@ transfers:{table:"member_transfers",fields:["member_id","from_church_id","to_chu
 assignments:{table:"admin_assignments",fields:["user_id","church_id","module_key","can_view","can_create","can_edit","can_delete"]}
 };
 const sheetsModuleTables={events:"Events",songs:"Songs",quotes:"Quotes"};
+const audienceModules=new Set(["groups","events","songs","quotes","verses","quizzes","media"]);
+async function getSheetContentAudience(type,records){
+ const ids=records.map(x=>String(x.id||"")).filter(Boolean);
+ if(!ids.length)return new Map();
+ const rows=await env.DB.prepare("SELECT record_id,audience_scope,anchor_church_id FROM content_audiences WHERE record_type=?").bind(type).all();
+ return new Map((rows.results||[]).filter(x=>ids.includes(String(x.record_id))).map(x=>[String(x.record_id),x]));
+}
 if(p==="/api/finance/events"&&req.method==="GET"){
  const churchId=url.searchParams.get("church_id")||"";
  if(!churchId)return out({error:"Choose a church to load its events"},400,h);
@@ -729,8 +736,12 @@ if(mm&&moduleDefs[mm[1]]){
  if(req.method==="POST"){
 
   if(mm[1]==="quizzes"){
-   const b=await req.json(),title=clean(b.title,180),churchId=clean(b.church_id||scopedChurch,64),questions=Array.isArray(b.questions)?b.questions:[];
-   if(!title||!churchId||questions.length<1||questions.length>50)return out({error:"A quiz needs a title, church and between 1 and 50 questions."},400,h);
+   const b=await req.json(),title=clean(b.title,180),audienceScope=String(b.audience_scope||"CHURCH").toUpperCase(),requestedChurch=clean(b.church_id||scopedChurch,64),questions=Array.isArray(b.questions)?b.questions:[];
+   if(!["CHURCH","ALL","OTHERS"].includes(audienceScope))return out({error:"Choose one church, all churches or Others."},400,h);
+   if(audienceScope!=="CHURCH"&&u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can publish to All churches or Others."},403,h);
+   const churchId=audienceScope==="CHURCH"?requestedChurch:SYSTEM_CHURCH_ID;
+   if(!title||(audienceScope==="CHURCH"&&!churchId)||questions.length<1||questions.length>50)return out({error:"A quiz needs a title, its audience and between 1 and 50 questions."},400,h);
+   if(audienceScope==="CHURCH"){const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(churchId).first();if(!church)return out({error:"Choose an active church."},400,h);}
    const checked=[];
    for(let i=0;i<questions.length;i++){
     const q=questions[i]||{},questionText=clean(q.question_text||q.question,2000),type=String(q.question_type||"MCQ").toUpperCase();
@@ -746,12 +757,12 @@ if(mm&&moduleDefs[mm[1]]){
    }
    const id=uid(),first=checked[0],starts=clean(b.starts_at,40),ends=clean(b.ends_at,40),status=["DRAFT","PUBLISHED","ARCHIVED"].includes(String(b.status).toUpperCase())?String(b.status).toUpperCase():"DRAFT";
    try{
-    await env.DB.prepare("INSERT INTO quizzes(id,church_id,title,activity_type,description,question_text,answer_options,correct_answer,game_style,status,starts_at,ends_at) VALUES(?,?,?,'MULTI',?,?,?,?,?,?,?,?)")
-     .bind(id,churchId,title,clean(b.description,2000)||null,first.questionText,first.options.join("\n"),first.correct,null,status,starts||null,ends||null).run();
+    await env.DB.prepare("INSERT INTO quizzes(id,church_id,audience_scope,title,activity_type,description,question_text,answer_options,correct_answer,game_style,status,starts_at,ends_at) VALUES(?,?,?,?,'MULTI',?,?,?,?,?,?,?,?)")
+     .bind(id,churchId,audienceScope,title,clean(b.description,2000)||null,first.questionText,first.options.join("\n"),first.correct,null,status,starts||null,ends||null).run();
     await env.DB.batch(checked.map((q,index)=>env.DB.prepare("INSERT INTO quiz_questions(id,quiz_id,position,question_text,question_type,answer_options,correct_answer,points,explanation) VALUES(?,?,?,?,?,?,?,?,?)")
      .bind(uid(),id,index+1,q.questionText,q.type,JSON.stringify(q.options),q.correct,q.points,q.explanation||null)));
    }catch(err){return out({error:"The quiz could not be saved. Check the selected church and question details."},400,h)}
-   await audit(env,u,"CREATE","quiz",id,{questions:checked.length},ip);
+   await audit(env,u,"CREATE","quiz",id,{questions:checked.length,audience_scope:audienceScope},ip);
    return out({ok:true,id,question_count:checked.length},201,h);
   }
   if(mm[1]==="donations"){
