@@ -18,7 +18,7 @@ ALTER TABLE media_library ADD COLUMN audience_scope TEXT NOT NULL DEFAULT 'CHURC
 ALTER TABLE prayer_requests ADD COLUMN audience_scope TEXT NOT NULL DEFAULT 'CHURCH' CHECK(audience_scope IN ('CHURCH','OTHERS'));
 ALTER TABLE push_subscriptions ADD COLUMN audience_scope TEXT NOT NULL DEFAULT 'CHURCH' CHECK(audience_scope IN ('CHURCH','OTHERS'));
 
-CREATE INDEX IF NOT EXISTS idx_content_groups_audience ON groups_data(audience_scope,church_id,status);
+CREATE INDEX IF NOT EXISTS idx_content_groups_audience ON groups_data(audience_scope,church_id,is_active);
 CREATE INDEX IF NOT EXISTS idx_content_events_audience ON events(audience_scope,church_id,status);
 CREATE INDEX IF NOT EXISTS idx_content_songs_audience ON songs(audience_scope,church_id,status);
 CREATE INDEX IF NOT EXISTS idx_content_verses_audience ON daily_verses(audience_scope,church_id,status);
