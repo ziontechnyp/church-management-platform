@@ -663,6 +663,12 @@ if(mm&&moduleDefs[mm[1]]){
   else if(mm[1]==="finance")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id WHERE f.church_id=? ORDER BY f.created_at DESC LIMIT 200").bind(scopedChurch).all();
   else if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
   else rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? ORDER BY created_at DESC LIMIT 200").bind(scopedChurch).all();
+  if(mm[1]==="quizzes"){
+   for(const quiz of (rows.results||[])){
+    const questions=await env.DB.prepare("SELECT id,position,question_text,question_type,answer_options,correct_answer,points,explanation FROM quiz_questions WHERE quiz_id=? ORDER BY position").bind(quiz.id).all();
+    quiz.questions=(questions.results||[]).map(q=>{let options=[];try{options=JSON.parse(q.answer_options||"[]")}catch{options=String(q.answer_options||"").split(/\r?\n/).filter(Boolean)}return {...q,answer_options:options}});
+   }
+  }
   return out({items:rows.results},200,h);
  }
  if(req.method==="POST"){
@@ -736,6 +742,33 @@ if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
  let old;if(sheetsModuleTables[key]&&sheetsEnabled(env)){try{old=(await sheetsCall(env,"get",{table:sheetsModuleTables[key],id:moduleRecordRoute[2]})).item}catch(err){return out({error:err.message||"Google Sheets storage unavailable"},503,h)}}else if(key==="quotes")return out({error:"Quotes storage is not configured yet"},503,h);else old=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE id=?").bind(moduleRecordRoute[2]).first();if(!old)return out({error:"Record not found"},404,h);
  if(u.role!=="MAIN_ADMIN"){let permission=await env.DB.prepare("SELECT can_edit FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,old.church_id,key).first();if(!permission?.can_edit)return out({error:"You cannot edit this module record"},403,h)}
  let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
+
+ if(key==="quizzes"&&Array.isArray(b.questions)){
+  const title=clean(b.title,180),questions=Array.isArray(b.questions)?b.questions:[];
+  if(!title||questions.length<1||questions.length>50)return out({error:"A quiz needs a title and between 1 and 50 questions."},400,h);
+  const checked=[];
+  for(let i=0;i<questions.length;i++){
+   const q=questions[i]||{},questionText=clean(q.question_text||q.question,2000),type=String(q.question_type||"MCQ").toUpperCase();
+   const options=Array.isArray(q.answer_options)?q.answer_options.map(x=>clean(String(x),200)).filter(Boolean):[];
+   const correct=clean(q.correct_answer,500),points=Math.max(1,Math.min(100,Number(q.points)||1));
+   if(!questionText||!["MCQ","TRUE_FALSE","TEXT"].includes(type)||!correct)return out({error:"Question "+(i+1)+" needs text, a supported type and a correct answer."},400,h);
+   if(type==="MCQ"&&options.length<2)return out({error:"Question "+(i+1)+" needs at least two choices."},400,h);
+   if(type==="MCQ"&&!options.some(x=>x.toLowerCase()===correct.toLowerCase()||x.toLowerCase().startsWith(correct.toLowerCase()+". ")))return out({error:"The correct answer for question "+(i+1)+" must match one of its choices."},400,h);
+   if(type==="TRUE_FALSE"&&options.length===0)options.push("True","False");
+   if(type==="TRUE_FALSE"&&(options.length!==2||!options.some(x=>x.toLowerCase()===correct.toLowerCase())))return out({error:"True/False questions need the True and False choices and one exact correct answer."},400,h);
+   checked.push({questionText,type,options,correct,points,explanation:clean(q.explanation,1000)});
+  }
+  const first=checked[0],status=["DRAFT","PUBLISHED","ARCHIVED"].includes(String(b.status||old.status).toUpperCase())?String(b.status||old.status).toUpperCase():old.status;
+  try{
+   await env.DB.prepare("UPDATE quizzes SET title=?,activity_type='MULTI',description=?,question_text=?,answer_options=?,correct_answer=?,status=?,starts_at=?,ends_at=? WHERE id=?")
+    .bind(title,clean(b.description,2000)||null,first.questionText,first.options.join("\n"),first.correct,status,clean(b.starts_at,40)||null,clean(b.ends_at,40)||null,old.id).run();
+   await env.DB.prepare("DELETE FROM quiz_questions WHERE quiz_id=?").bind(old.id).run();
+   await env.DB.batch(checked.map((q,index)=>env.DB.prepare("INSERT INTO quiz_questions(id,quiz_id,position,question_text,question_type,answer_options,correct_answer,points,explanation) VALUES(?,?,?,?,?,?,?,?,?)")
+    .bind(uid(),old.id,index+1,q.questionText,q.type,JSON.stringify(q.options),q.correct,q.points,q.explanation||null)));
+  }catch(err){return out({error:"The quiz could not be updated. Check its questions and choices."},400,h)}
+  await audit(env,u,"UPDATE","quiz",old.id,{questions:checked.length},ip);
+  return out({ok:true,question_count:checked.length},200,h);
+ }
  if(!keys.length)return out({error:"No editable fields supplied"},400,h);
  if(b.church_id&&b.church_id!==old.church_id)return out({error:"Moving records between churches is not allowed here"},400,h);
  if(sheetsModuleTables[key]&&sheetsEnabled(env)){const record={};for(const k of keys)record[k]=b[k]===""?null:b[k];try{await sheetsCall(env,"update",{table:sheetsModuleTables[key],id:old.id,record});await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)}catch(err){return out({error:err.message||"Record could not be updated"},400,h)}}
