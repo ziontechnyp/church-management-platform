@@ -746,7 +746,7 @@ if(mm&&moduleDefs[mm[1]]){
    try{
     const filters=requested&&requested!=="*"?{church_id:requested}:{};
     const eventData=await sheetsCall(env,"list",{table:"Events",filters,limit:500,sort_by:"start_at",direction:"desc"});
-    const titles=new Map((eventData.items||[]).map(item=>[String(item.id),item.title||""]));
+    const titles=new Map((eventData.items||[]).map(x=>[String(x.id),x.title||""]));
     rows.results=(rows.results||[]).map(item=>({...item,event_title:item.event_id?titles.get(String(item.event_id))||null:null}));
    }catch(err){return out({error:err.message||"Finance records loaded, but event titles could not be retrieved"},503,h)}
   }
