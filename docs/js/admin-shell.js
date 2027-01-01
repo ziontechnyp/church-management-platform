@@ -15,16 +15,17 @@
    const can=(key)=>perms.some(p=>p.module_key===key&&(p.can_view||p.can_create||p.can_edit||p.can_delete));
    const canView=(key)=>perms.some(p=>p.module_key===key&&p.can_view);
    const canEdit=(key)=>perms.some(p=>p.module_key===key&&p.can_edit);
-   const anyContent=['songs','quotes','verses','quizzes','tests','events','notifications','finance','groups','reports','media','prayer_requests'].some(can);
+   const canUse=(key)=>perms.some(p=>p.module_key===key&&(p.can_view||p.can_create));
+   const anyContent=['songs','quotes','verses','quizzes','tests','events','notifications','finance','groups','reports','media','prayer_requests'].some(canUse);
    const access={
     'dashboard.html':main,
     'churches.html':main,
     'admins.html':main,
-    'members.html':main||can('members'),
-    'attendance.html':main||can('attendance'),
-    'modules.html':main||anyContent||can('members')||can('attendance'),
+    'members.html':main||canUse('members'),
+    'attendance.html':main||canUse('attendance'),
+    'modules.html':main||anyContent,
     'approvals.html':main||(canView('members')&&canEdit('members')),
-    'quiz-builder.html':main||can('quizzes'),
+    'quiz-builder.html':main||canUse('quizzes'),
     'bible-import.html':main,
     'donations.html':main
    };
