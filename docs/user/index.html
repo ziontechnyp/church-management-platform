@@ -298,7 +298,7 @@ async function loadChurches(){
  for(const c of churches){const o=el("option","",c.name);o.value=c.id;sel.append(o)}
  const params=new URLSearchParams(location.search),requested=params.get("church_id"),requestedAudience=params.get("audience");
  const saved=readCache("zion:selected-church");
- if(requestedAudience==="OTHERS"||(!requested&&saved==="__OTHERS__")){activeAudience="OTHERS";activeChurch="";sel.value="__OTHERS__";}
+ if(requestedAudience==="OTHERS"||(!requested&&(saved==="__OTHERS__"||churches.length===0))){activeAudience="OTHERS";activeChurch="";sel.value="__OTHERS__";}
  else{
   activeAudience="CHURCH";
   activeChurch=churches.some(c=>c.id===requested)?requested:churches.some(c=>c.id===saved)?saved:(churches[0]?.id||"");
