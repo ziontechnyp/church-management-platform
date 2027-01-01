@@ -759,6 +759,7 @@ if(mm&&moduleDefs[mm[1]]){
 let moduleRecordRoute=p.match(/^\/api\/modules\/([a-z]+)\/([0-9a-f-]+)$/i);
 if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
  const key=moduleRecordRoute[1],def=moduleDefs[key];
+ if(key==="donations"&&u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
  if(["members","attendance","transfers","assignments","approvals"].includes(key))return out({error:"Use the dedicated management workflow for this module"},400,h);
  let old;if(sheetsModuleTables[key]&&sheetsEnabled(env)){try{old=(await sheetsCall(env,"get",{table:sheetsModuleTables[key],id:moduleRecordRoute[2]})).item}catch(err){return out({error:err.message||"Google Sheets storage unavailable"},503,h)}}else if(key==="quotes")return out({error:"Quotes storage is not configured yet"},503,h);else old=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE id=?").bind(moduleRecordRoute[2]).first();if(!old)return out({error:"Record not found"},404,h);
  if(u.role!=="MAIN_ADMIN"){let permission=await env.DB.prepare("SELECT can_edit FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,old.church_id,key).first();if(!permission?.can_edit)return out({error:"You cannot edit this module record"},403,h)}
