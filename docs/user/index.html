@@ -20,10 +20,10 @@ main{padding:34px 0 60px}.hero{background:linear-gradient(115deg,#173f3d,#225f57
 </style>
 </head>
 <body>
-<header><div class="shell headinner"><div class="brand"><img src="icon.svg" alt=""><div>Zion<small>Church community</small></div></div><div class="head-actions"><span class="status">● Connected</span><button id="enableNotificationsBtn" class="install">Enable notifications</button><button id="installBtn" class="install hide">Install app</button></div></div></header>
+<header><div class="shell headinner"><div class="brand"><img src="icon.svg" alt=""><div>Zion<small>Church community</small></div></div><div class="head-actions"><span class="status">● Connected</span><button id="installBtn" class="install hide">Install app</button></div></div></header>
 <main class="shell">
 <section class="hero"><div><div class="eyebrow">Faith · Fellowship · Community</div><h1>A place to stay connected.</h1><p>Listen to songs, find words of encouragement and keep up with what is happening in your church.</p></div><div class="church-picker"><label for="churchSelect">Your church</label><select id="churchSelect" aria-label="Choose your church"><option>Loading churches…</option></select></div></section>
-<div class="toolbar"><nav class="tabs" role="tablist" aria-label="Content type"><button class="tab" data-tab="songs" role="tab" aria-selected="true">Songs</button><button class="tab" data-tab="quotes" role="tab" aria-selected="false">Encouragement</button><button class="tab" data-tab="events" role="tab" aria-selected="false">Events</button><button class="tab" data-tab="saved" role="tab" aria-selected="false">Saved</button></nav><div class="searchbox"><input id="search" type="search" placeholder="Search this church…" aria-label="Search content"></div></div>
+<div class="toolbar"><nav class="tabs" role="tablist" aria-label="Content type"><button class="tab" data-tab="songs" role="tab" aria-selected="true">Songs</button><button class="tab" data-tab="quotes" role="tab" aria-selected="false">Encouragement</button><button class="tab" data-tab="events" role="tab" aria-selected="false">Events</button><button class="tab" data-tab="saved" role="tab" aria-selected="false">Saved</button><button class="tab" data-tab="bible" role="tab" aria-selected="false">Bible</button><button class="tab" data-tab="quizzes" role="tab" aria-selected="false">Quizzes</button><button class="tab" data-tab="audiobooks" role="tab" aria-selected="false">Audio</button><button class="tab" data-tab="videos" role="tab" aria-selected="false">Videos</button><button class="tab" data-tab="give" role="tab" aria-selected="false">Give</button><button class="tab" data-tab="account" role="tab" aria-selected="false">Account</button></nav><div class="searchbox"><input id="search" type="search" placeholder="Search this church…" aria-label="Search content"></div></div>
 <div class="section-head"><div><h2 id="sectionTitle">Church songs</h2><p id="sectionSub">Songs and worship resources shared by your church.</p></div><button class="refresh" id="refresh">Refresh ↻</button></div>
 <section id="contentGrid" class="grid" aria-live="polite"><div class="empty"><strong>Connecting to your church</strong>Loading published content…</div></section>
 <p class="notice" id="notice">This user app shares published church content with the Zion Admin Platform. Member records and attendance are private and are not shown here.</p>
@@ -32,8 +32,8 @@ main{padding:34px 0 60px}.hero{background:linear-gradient(115deg,#173f3d,#225f57
 <script>
 const API=(window.APP_CONFIG&&window.APP_CONFIG.API_BASE_URL)||"";
 const $=id=>document.getElementById(id);
-let activeChurch="",activeTab="songs",query="",churches=[],deferredInstall=null,requestSeq=0,pushMessaging=null,pushRegistration=null,pushMessageHandlerAttached=false;
-const copy={songs:["Church songs","Songs and worship resources shared by your church."],quotes:["Words of encouragement","Scripture-inspired thoughts and quotes for your day."],events:["Church events","Gatherings and events announced by your church."],saved:["Your saved library","Songs, encouragement and events saved privately on this device."]};
+let activeChurch="",activeTab="songs",query="",churches=[],deferredInstall=null,requestSeq=0,pushMessaging=null,pushRegistration=null,pushMessageHandlerAttached=false,appToken=localStorage.getItem("zion:app-token")||"",bibleState={translations:[],books:[],translationId:"",bookId:"",chapter:1};
+const copy={songs:["Church songs","Songs and worship resources shared by your church."],quotes:["Words of encouragement","Scripture-inspired thoughts and quotes for your day."],events:["Church events","Gatherings and events announced by your church."],saved:["Your saved library","Content saved privately on this device."],bible:["Bible reader","Read Scripture online and download licensed translations for offline reading."],quizzes:["Bible quizzes","Take multi-question church quizzes and see your score."],audiobooks:["Audiobooks","Listen to teachings and audiobook chapters."],videos:["Videos & sermons","Watch church teachings and videos."],give:["Give to your church","Send a donation through an installed UPI app."],account:["Your Zion account","Sign in, create an account and manage your profile."]};
 const routeParams=new URLSearchParams(location.search);if(copy[routeParams.get("tab")])activeTab=routeParams.get("tab");
 async function loadExternalScript(src){
  return new Promise((resolve,reject)=>{
@@ -58,7 +58,7 @@ async function registerPushForChurch(){
  if(!activeChurch)throw new Error("Choose your church first.");
  if(window.ZionNativePush&&window.ZionNativePush.isNative()){
   const result=await window.ZionNativePush.enable({churchId:activeChurch,apiBaseUrl:API,requestPermission:false});
-  if(result?.ok){$("enableNotificationsBtn").dataset.enabled="true";$("enableNotificationsBtn").textContent="Disable notifications"}
+  
   return result;
  }
  const messaging=await ensurePushMessaging();
@@ -80,42 +80,120 @@ async function registerPushForChurch(){
   });
   pushMessageHandlerAttached=true;
  }
- $("enableNotificationsBtn").dataset.enabled="true";
- $("enableNotificationsBtn").textContent="Disable notifications";
- $("enableNotificationsBtn").disabled=false;
  return result;
 }
-async function enableNotifications(){
- const button=$("enableNotificationsBtn");button.disabled=true;
- try{
-  if(window.ZionNativePush&&window.ZionNativePush.isNative()){
-   if(button.dataset.enabled==="true"){
-    await window.ZionNativePush.disable();button.dataset.enabled="false";button.textContent="Enable notifications";
-    $("notice").textContent="Notifications are turned off on this device.";
-   }else{
-    await window.ZionNativePush.enable({churchId:activeChurch,apiBaseUrl:API,requestPermission:true});
-    button.dataset.enabled="true";button.textContent="Disable notifications";
-    $("notice").textContent="Native notifications are enabled for "+(churches.find(c=>c.id===activeChurch)?.name||"your church")+". Tap a notification to open its related screen.";
-   }
-   button.disabled=false;return;
-  }
-  if(button.dataset.enabled==="true"){
-   const messaging=await ensurePushMessaging();
-   const cfgResponse=await fetch(API+"/api/public/push-config");const cfg=await cfgResponse.json();
-   const token=await messaging.getToken({vapidKey:cfg.vapidKey,serviceWorkerRegistration:pushRegistration||await navigator.serviceWorker.register("sw.js")});
-   await fetch(API+"/api/push/unregister",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})});
-   await messaging.deleteToken();button.dataset.enabled="false";button.textContent="Enable notifications";
-   $("notice").textContent="Notifications are turned off on this device.";button.disabled=false;return;
-  }
-  if(!("Notification" in window)||!("serviceWorker" in navigator))throw new Error("This browser does not support web push notifications.");
-  const permission=Notification.permission==="granted"?"granted":await Notification.requestPermission();
-  if(permission!=="granted")throw new Error("Notification permission was not granted. Enable notifications in your browser settings to continue.");
-  await registerPushForChurch();
-  $("notice").textContent="Notifications are enabled for "+(churches.find(c=>c.id===activeChurch)?.name||"your church")+". You will receive church announcements and event updates.";
- }catch(e){$("notice").textContent=e.message;button.textContent="Enable notifications";button.disabled=false;}
+
+function panel(title,description){const wrap=el("div","card");wrap.style.gridColumn="1/-1";wrap.append(el("h3","",title));if(description)wrap.append(el("p","",description));return wrap}
+function putCacheRequest(path,method,body){return api(path,{method,body:JSON.stringify(body)})}
+function openMediaPlayer(value,title){
+ const url=safeUrl(value);if(!url)return null;
+ let embed="",u;try{u=new URL(url)}catch{return null}
+ const host=u.hostname.toLowerCase();let videoId="";
+ if(host==="youtu.be")videoId=u.pathname.slice(1).split("/")[0];
+ else if(host.includes("youtube.com"))videoId=u.searchParams.get("v")||u.pathname.split("/").filter(Boolean).pop();
+ if(videoId)embed="https://www.youtube-nocookie.com/embed/"+encodeURIComponent(videoId)+"?autoplay=0&rel=0";
+ else if(host.includes("vimeo.com")){const id=u.pathname.split("/").filter(Boolean).pop();if(/^\d+$/.test(id||""))embed="https://player.vimeo.com/video/"+id}
+ else if(host.includes("dailymotion.com")){const id=u.pathname.split("/").filter(Boolean).pop();if(id)embed="https://www.dailymotion.com/embed/video/"+id}
+ else if(host.includes("facebook.com")||host.includes("fb.watch"))embed="https://www.facebook.com/plugins/video.php?href="+encodeURIComponent(url)+"&show_text=false";
+ if(embed){const iframe=el("iframe");iframe.src=embed;iframe.title=title||"Zion video";iframe.loading="lazy";iframe.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";iframe.allowFullscreen=true;iframe.style.width="100%";iframe.style.aspectRatio="16/9";iframe.style.border="0";iframe.style.borderRadius="12px";return iframe}
+ const extension=u.pathname.split(".").pop().toLowerCase();
+ if(["mp3","m4a","aac","ogg","wav","flac"].includes(extension)){const audio=el("audio");audio.controls=true;audio.preload="metadata";audio.src=url;return audio}
+ if(["mp4","webm","ogv","m4v"].includes(extension)){const video=el("video");video.controls=true;video.playsInline=true;video.preload="metadata";video.src=url;video.style.width="100%";video.style.borderRadius="12px";return video}
+ const fallback=el("a","","Open media provider ↗");fallback.href=url;fallback.target="_blank";fallback.rel="noopener noreferrer";return fallback;
 }
+function renderMedia(items,type){
+ const grid=$("contentGrid");grid.replaceChildren();
+ if(!items.length){empty("No media published yet","Your church administrators will add audiobooks and videos here.");return}
+ for(const item of items){const card=el("article","card"),top=el("div","card-top");top.append(el("span","tag",type==="audiobooks"?"Audiobook":"Video"));if(item.language)top.append(el("span","date",item.language));card.append(top);card.append(el("h3","",item.title||"Church media"));if(item.author)card.append(el("p","meta","By "+item.author));if(item.description)card.append(el("p","",item.description));const media=type==="audiobooks"?(item.media_url||item.external_url):(item.external_url||item.media_url);if(media){const player=openMediaPlayer(media,item.title);if(player)card.append(player)}const actions=el("div","card-actions"),save=el("button","card-action",isSaved(item,type)?"Saved":"Save");save.type="button";save.onclick=()=>toggleSavedItem(item,type,save);actions.append(save);card.append(actions);grid.append(card)}
+}
+function renderQuizList(items){
+ const grid=$("contentGrid");grid.replaceChildren();
+ if(!items.length){empty("No quizzes published yet","Your church administrators can publish a quiz with multiple questions.");return}
+ items.forEach(quiz=>{
+  const card=panel(quiz.title||"Church quiz",quiz.description||"Answer all questions and submit once to see your score.");
+  const questions=Array.isArray(quiz.questions)?quiz.questions:[];
+  if(!questions.length){card.append(el("p","meta","This quiz needs questions. Ask your church admin to update it."));grid.append(card);return}
+  const controls=[];
+  questions.forEach((q,i)=>{
+   const block=el("div","field");block.append(el("b","",(i+1)+". "+q.question_text));
+   let control;
+   if(q.question_type==="MCQ"||q.question_type==="TRUE_FALSE"){
+    control=document.createElement("select");const placeholder=el("option","","Choose an answer");placeholder.value="";control.append(placeholder);
+    (q.answer_options||[]).forEach(choice=>{const o=el("option","",choice);o.value=choice;control.append(o)});
+   }else{control=document.createElement("input");control.type="text";control.placeholder="Your answer"}
+   control.style.padding="10px";control.style.border="1px solid #d5dedb";control.style.borderRadius="9px";control.style.width="100%";block.append(control);card.append(block);controls.push({question_id:q.id,control});
+  });
+  const submit=el("button","card-action","Submit all answers");submit.type="button";
+  submit.onclick=async()=>{try{submit.disabled=true;const answers=controls.map(x=>({question_id:x.question_id,answer:x.control.value.trim()}));if(answers.some(x=>!x.answer))throw new Error("Answer every question first.");const result=await putCacheRequest("/api/public/quizzes/"+encodeURIComponent(quiz.id)+"/submit","POST",{answers});card.append(el("p","meta","Score: "+result.score+"/"+result.max_score+" · Correct: "+result.correct_count+"/"+result.total_questions));submit.textContent="Submitted"}catch(e){$("notice").textContent=e.message;submit.disabled=false}};
+  card.append(submit);grid.append(card);
+ });
+}
+function bibleDb(){
+ return new Promise((resolve,reject)=>{const request=indexedDB.open("zion-bible-offline-v1",1);request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains("verses")){const store=db.createObjectStore("verses",{keyPath:"id"});store.createIndex("translationId","translation_id",{unique:false});store.createIndex("chapterKey","chapter_key",{unique:false})}if(!db.objectStoreNames.contains("meta"))db.createObjectStore("meta",{keyPath:"id"})};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error("Offline Bible storage could not be opened."))})
+}
+async function biblePut(storeName,items){const db=await bibleDb();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,"readwrite"),store=tx.objectStore(storeName);items.forEach(x=>store.put(x));tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)}})}
+async function bibleGetChapter(translationId,bookId,chapter){
+ const db=await bibleDb();return new Promise((resolve,reject)=>{const tx=db.transaction("verses","readonly"),idx=tx.objectStore("verses").index("chapterKey"),req=idx.getAll(translationId+"|"+bookId+"|"+chapter);req.onsuccess=()=>{db.close();resolve(req.result||[])};req.onerror=()=>{db.close();reject(req.error)}})
+}
+async function renderBible(){
+ const grid=$("contentGrid");grid.replaceChildren();const card=panel("Bible reader","Choose a licensed translation, book and chapter. Offline downloads are stored on this device.");
+ const row=el("div","field"),translation=document.createElement("select"),book=document.createElement("select"),chapter=document.createElement("select");
+ translation.style.padding=book.style.padding=chapter.style.padding="10px";translation.style.minWidth=book.style.minWidth="180px";
+ row.append(el("label","","Translation"),translation,el("label","","Book"),book,el("label","","Chapter"),chapter);
+ const verseBox=el("div","field"),actions=el("div","btnrow"),load=el("button","card-action","Open chapter"),download=el("button","card-action","Download full Bible for offline use");
+ load.type=download.type="button";actions.append(load,download);card.append(row,actions,verseBox);grid.append(card);
+ try{
+  const d=await api("/api/public/bible/translations");bibleState.translations=d.translations||[];
+  translation.replaceChildren(...bibleState.translations.map(t=>{const o=el("option","",t.name+" · "+t.language);o.value=t.id;return o}));
+  if(!bibleState.translations.length)throw new Error("No licensed translations have been imported yet. The Admin must import an authorised text first.");
+  translation.value=bibleState.translationId&&bibleState.translations.some(t=>t.id===bibleState.translationId)?bibleState.translationId:bibleState.translations[0].id;
+  async function loadBooks(){const data=await api("/api/public/bible/books?translation_id="+encodeURIComponent(translation.value));bibleState.books=data.books||[];book.replaceChildren(...bibleState.books.map(x=>{const o=el("option","",x.name);o.value=x.id;return o}))}
+  translation.onchange=async()=>{await loadBooks()};await loadBooks();
+  chapter.replaceChildren(...Array.from({length:200},(_,i)=>{const o=el("option","",String(i+1));o.value=String(i+1);return o}));chapter.value=String(bibleState.chapter||1);
+  async function displayChapter(){const bookInfo=bibleState.books.find(x=>x.id===book.value);if(!bookInfo)throw new Error("Choose a book.");const number=Number(chapter.value);bibleState.translationId=translation.value;bibleState.bookId=book.value;bibleState.chapter=number;verseBox.replaceChildren(el("p","meta","Loading chapter…"));let verses=[];
+   try{const data=await api("/api/public/bible/chapter?translation_id="+encodeURIComponent(translation.value)+"&book_id="+encodeURIComponent(book.value)+"&chapter="+number);verses=data.verses||[];await biblePut("verses",verses.map(v=>({...v,translation_id:translation.value,chapter_key:translation.value+"|"+book.value+"|"+number})))}
+   catch(error){verses=await bibleGetChapter(translation.value,book.value,number);if(!verses.length)throw error;$("notice").textContent="Offline mode: showing the previously downloaded chapter."}
+   verseBox.replaceChildren();verseBox.append(el("h3","",bookInfo.name+" "+number));verses.forEach(v=>{const p=el("p","",v.verse_number+". "+v.verse_text);p.style.lineHeight="1.75";verseBox.append(p)});if(!verses.length)verseBox.append(el("p","meta","No verses exist for this chapter in this translation yet."));
+  }
+  load.onclick=()=>displayChapter().catch(e=>$("notice").textContent=e.message);
+  download.onclick=async()=>{try{download.disabled=true;const translationInfo=bibleState.translations.find(x=>x.id===translation.value);if(!translationInfo?.offline_download_allowed)throw new Error("Offline download is not permitted by this translation's licence.");let offset=0,total=0,more=true;while(more){const data=await api("/api/public/bible/download?translation_id="+encodeURIComponent(translation.value)+"&offset="+offset+"&limit=500");await biblePut("verses",(data.verses||[]).map(v=>({...v,translation_id:translation.value,chapter_key:translation.value+"|"+v.book_id+"|"+v.chapter_number})));total+=data.verses.length;offset=data.next_offset??offset;more=data.next_offset!==null;$("notice").textContent="Downloading Bible: "+total+"/"+data.total+" verses";if(!data.verses.length)break}await biblePut("meta",[{id:"translation:"+translation.value,downloaded_at:new Date().toISOString(),verse_count:total}]);$("notice").textContent="Offline Bible download complete: "+total+" verses."}catch(e){$("notice").textContent=e.message}finally{download.disabled=false}};
+  if(book.value)await displayChapter();
+ }catch(e){verseBox.append(el("p","meta",e.message))}
+}
+async function renderDonation(){
+ const grid=$("contentGrid");grid.replaceChildren();const card=panel("Give to your church","Donations open your installed UPI app. Check the payee details before approving the payment.");
+ try{const d=await api("/api/public/donation-settings?church_id="+encodeURIComponent(activeChurch));if(!d.configured){card.append(el("p","meta","UPI details have not been configured for this church yet."));grid.append(card);return}
+ card.append(el("p","",d.payee_name+" · "+d.upi_vpa));const amount=document.createElement("input");amount.type="number";amount.min="1";amount.max="100000";amount.placeholder="Amount in ₹";amount.style.padding="11px";amount.style.border="1px solid #d5dedb";amount.style.borderRadius="9px";const amountRow=el("div","field");amountRow.append(el("label","","Donation amount (₹)"),amount);
+ const choices=el("div","btnrow");(d.suggested_amounts||[]).forEach(value=>{const b=el("button","card-action","₹"+value);b.type="button";b.onclick=()=>amount.value=value;choices.append(b)});
+ const pay=el("button","card-action","Continue to UPI app");pay.type="button";pay.onclick=()=>{const value=Number(amount.value);if(!Number.isInteger(value)||value<1||value>100000){$("notice").textContent="Enter a donation amount between ₹1 and ₹1,00,000.";return}const params=new URLSearchParams({pa:d.upi_vpa,pn:d.payee_name,am:value.toFixed(2),cu:"INR",tn:d.donation_note||"Zion donation"});location.href="upi://pay?"+params.toString()};
+ card.append(amountRow,choices,pay,el("p","meta","This screen cannot independently verify whether a payment settled. Keep your UPI app receipt."));
+ }catch(e){card.append(el("p","meta",e.message))}grid.append(card);
+}
+async function renderAccount(){
+ const grid=$("contentGrid");grid.replaceChildren();const card=panel("Your Zion account","Member accounts are separate from church administrator sign-in.");
+ if(!appToken){
+  const name=document.createElement("input"),email=document.createElement("input"),phone=document.createElement("input"),password=document.createElement("input"),church=document.createElement("select");
+  name.placeholder="Your name";email.placeholder="Email address";phone.placeholder="Phone (optional)";password.placeholder="Password (at least 10 characters)";password.type="password";email.type="email";church.replaceChildren(...churches.map(c=>{const o=el("option","",c.name);o.value=c.id;return o}));
+  const toggle=el("button","card-action","Switch to create account"),submit=el("button","card-action","Sign in");toggle.type=submit.type="button";let register=false;
+  const addField=(label,input)=>{const wrap=el("div","field");wrap.append(el("label","",label),input);card.append(wrap)};
+  addField("Name",name);addField("Email",email);addField("Phone",phone);addField("Church",church);addField("Password",password);
+  name.classList.add("hide");phone.classList.add("hide");church.classList.add("hide");
+  toggle.onclick=()=>{register=!register;[name,phone,church].forEach(x=>x.classList.toggle("hide",!register));submit.textContent=register?"Create account":"Sign in";toggle.textContent=register?"Already have an account? Sign in":"Switch to create account"};
+  submit.onclick=async()=>{try{const payload={email:email.value.trim(),password:password.value};const result=await putCacheRequest(register?"/api/app/register":"/api/app/login","POST",register?{...payload,name:name.value.trim(),phone:phone.value,church_id:church.value}:payload);appToken=result.token;localStorage.setItem("zion:app-token",appToken);$("notice").textContent="Signed in as "+result.user.name;await renderAccount()}catch(e){$("notice").textContent=e.message}};
+  card.append(toggle,submit);
+ }else{
+  try{const d=await api("/api/app/me"),name=document.createElement("input"),phone=document.createElement("input");name.value=d.user.name;phone.value=d.user.phone||"";
+   const save=el("button","card-action","Save profile"),logout=el("button","card-action","Sign out");save.type=logout.type="button";
+   save.onclick=async()=>{try{await putCacheRequest("/api/app/me","PATCH",{name:name.value,phone:phone.value});$("notice").textContent="Profile saved."}catch(e){$("notice").textContent=e.message}};
+   logout.onclick=async()=>{await putCacheRequest("/api/app/logout","POST",{}).catch(()=>{});appToken="";localStorage.removeItem("zion:app-token");await renderAccount()};
+   card.append(el("p","",d.user.email),name,phone,save,logout);
+  }catch(e){appToken="";localStorage.removeItem("zion:app-token");card.append(el("p","meta","Please sign in again."))}
+ }
+ grid.append(card)
+}
+
 function safeUrl(value){try{const u=new URL(value);return ["https:","http:"].includes(u.protocol)?u.href:""}catch{return ""}}
-async function api(path){const r=await fetch(API+path,{headers:{Accept:"application/json"}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Unable to load content");return d}
+async function api(path,options={}){const headers={Accept:"application/json",...(options.headers||{})};if(options.body!==undefined)headers["Content-Type"]="application/json";if(appToken&&path.startsWith("/api/app/"))headers.Authorization="Bearer "+appToken;const r=await fetch(API+path,{...options,headers});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Unable to load content");return d}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function empty(title,detail){const box=el("div","empty");box.append(el("strong","",title),document.createTextNode(detail));$("contentGrid").replaceChildren(box)}
 function renderSaved(items){
@@ -224,6 +302,11 @@ async function loadChurches(){
 async function loadContent(){
  const seq=++requestSeq,[title,sub]=copy[activeTab];
  $("sectionTitle").textContent=title;$("sectionSub").textContent=sub;
+ if(activeTab==="bible"){renderBible();return}
+ if(activeTab==="quizzes"){try{const data=await api("/api/public/content?type=quizzes&church_id="+encodeURIComponent(activeChurch)+"&limit=50");renderQuizList(data.items||[])}catch(e){empty("Unable to load quizzes",e.message)}return}
+ if(activeTab==="audiobooks"||activeTab==="videos"){try{const data=await api("/api/public/content?type="+activeTab+"&church_id="+encodeURIComponent(activeChurch)+"&limit=60");renderMedia(data.items||[],activeTab)}catch(e){empty("Unable to load media",e.message)}return}
+ if(activeTab==="give"){renderDonation();return}
+ if(activeTab==="account"){renderAccount();return}
  document.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===activeTab)));
  $("contentGrid").replaceChildren(el("div","empty","Loading…"));
  if(activeTab==="saved"){renderSaved(getSavedItems());$("notice").textContent="Your saved library is stored locally on this device.";return}
@@ -273,7 +356,7 @@ $("search").addEventListener("input",e=>{query=e.target.value.trim();clearTimeou
 $("refresh").addEventListener("click",loadContent);
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;$("installBtn").classList.remove("hide")});
 $("installBtn").addEventListener("click",async()=>{if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$("installBtn").classList.add("hide")});
-$("enableNotificationsBtn").addEventListener("click",enableNotifications);
+
 if(!window.ZionNativePush?.isNative()&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 $("year").textContent=new Date().getFullYear();
 loadChurches().catch(e=>empty("Cannot connect to Zion Platform",e.message));
