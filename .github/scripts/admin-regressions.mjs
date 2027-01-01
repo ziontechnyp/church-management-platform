@@ -101,7 +101,7 @@ assert(!modules.includes("keys:['quizzes','prayer_requests','notifications']"),
 
 // Regression: role-aware navigation exposes the right content tools.
 assert(shell.includes("'modules.html':main||anyContent"));
-assert(shell.includes("'quiz-builder.html':main||can('quizzes')"));
+assert(shell.includes("'quiz-builder.html':main||canUse('quizzes')"));
 assert(shell.includes("'bible-import.html':main"));
 assert(shell.includes("'donations.html':main"));
 assert(shell.includes("'media','prayer_requests'"));
