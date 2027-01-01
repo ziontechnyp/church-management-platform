@@ -1,4 +1,5 @@
 name: Zion backend and user-app checks
+# Includes recent quiz editing and provider updates.
 on:
   push:
     branches: [main, feature/member-bible-quiz-upi-release]
