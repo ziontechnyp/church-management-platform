@@ -88,9 +88,9 @@ assert(worker.includes('const titles=new Map((eventData.items||[]).map(x=>[Strin
   "Finance records must hydrate event titles from Google Sheets");
 
 // Regression: edit mode in the multi-question quiz builder must use actual newlines.
-assert(quiz.includes(String.raw`.join('\\n')`),
+assert(quiz.includes(String.raw`.join('\n')`),
   "Quiz options must be reloaded as newline-separated choices");
-assert(!quiz.includes(String.raw`.join('\\\\n')`),
+assert(!quiz.includes(String.raw`.join('\\n')`),
   "Quiz options must not be joined with literal backslash-n text");
 
 // Regression: quiz management uses the dedicated multi-question builder.
@@ -112,7 +112,7 @@ assert(approvals.includes("const canReview=me.role==='MAIN_ADMIN'"));
 
 // Regression: member edit confirmation must retain the original mode.
 assert(members.includes("const wasEditing=!!editing;"));
-assert(donations.includes('b.status==="INACTIVE"') === false,
-  "Donation status selection is validated by the backend, not a browser-side hardcoded flag");
+assert(donations.includes("status:$('status').value"),
+  "Donation form must send the selected active/inactive status");
 
 console.log("Admin regression checks passed.");
