@@ -30,7 +30,7 @@ jobs:
           files = [Path("docs/user/index.html"), Path("docs/quiz-builder.html"), Path("docs/bible-import.html"), Path("docs/donations.html")]
           for page in files:
               html = page.read_text(encoding="utf-8")
-              blocks = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", html, re.S | re.I)
+              blocks = re.findall(r"<script[^>]*>(.*?)</script>", html, re.S | re.I)
               for index, source in enumerate(blocks):
                   if not source.strip():
                       continue
