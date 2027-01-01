@@ -23,7 +23,7 @@
     'members.html':main||can('members'),
     'attendance.html':main||can('attendance'),
     'modules.html':main||anyContent||can('members')||can('attendance'),
-    'approvals.html':main||(canView('members')&&canEdit('members')),
+    'approvals.html':main||perms.some(p=>p.module_key==='members'&&p.can_view&&p.can_edit),
     'quiz-builder.html':main||can('quizzes'),
     'bible-import.html':main,
     'donations.html':main
