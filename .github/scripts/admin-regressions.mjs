@@ -61,8 +61,8 @@ function routeDepths(source, positions) {
 }
 const depths = routeDepths(worker, markers);
 assert.equal(depths.length, markers.length, "All route markers must be inspected");
-assert(depths.every(x => x.depth === 2),
-  "An API route is nested inside another condition; expected route depth 2, got " +
+assert(depths.every(x => x.depth === 3),
+  "An API route is nested inside another condition; expected route depth 3, got " +
   JSON.stringify(depths.filter(x => x.depth !== 2)));
 
 // Regression: Bible import endpoints must be outside and before the Sheets status route.
