@@ -123,7 +123,8 @@ assert(attendance.includes("churches=me.role==='MAIN_ADMIN'?available:available.
 assert(approvals.includes("const memberChurches=me.role==='MAIN_ADMIN'?churches:churches.filter"));
 
 // Regression: transfers and donation settings remain role-scoped at the UI and API layers.
-assert(shell.includes("'approvals.html':main||perms.some(p=>p.module_key==='members'&&p.can_view&&p.can_edit)"));
+assert(shell.includes("'approvals.html':main||(canView('members')&&canEdit('members'))"));
+assert(shell.includes("const canUse=(key)=>perms.some(p=>p.module_key===key&&(p.can_view||p.can_create))"));
 assert(worker.includes('if(key==="donations"&&u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h)'));
 
 console.log("Admin regression checks passed.");
