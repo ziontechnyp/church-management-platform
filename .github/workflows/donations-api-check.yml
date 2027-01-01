@@ -1,0 +1,64 @@
+name: Donations API connectivity check
+
+on:
+  push:
+    paths:
+      - ".github/workflows/donations-api-check.yml"
+      - "docs/donations.html"
+      - "worker/index.js"
+  workflow_dispatch:
+
+jobs:
+  cors-and-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Worker health
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://church-management-platform-api.zion-church-admin.workers.dev";
+          const health = await fetch(base + "/api/health");
+          const healthBody = await health.json();
+          if (!health.ok || healthBody.ok !== true) {
+            throw new Error("Worker health check failed: " + health.status);
+          }
+          console.log("Worker health: OK");
+          NODE
+      - name: Check GitHub Pages browser preflight
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://church-management-platform-api.zion-church-admin.workers.dev";
+          const origin = "https://ziontechnyp.github.io";
+          const response = await fetch(base + "/api/churches", {
+            method: "OPTIONS",
+            headers: {
+              Origin: origin,
+              "Access-Control-Request-Method": "GET",
+              "Access-Control-Request-Headers": "authorization,content-type"
+            }
+          });
+          const allowOrigin = response.headers.get("access-control-allow-origin");
+          const allowMethods = response.headers.get("access-control-allow-methods") || "";
+          const allowHeaders = (response.headers.get("access-control-allow-headers") || "").toLowerCase();
+          console.log({status: response.status, allowOrigin, allowMethods, allowHeaders});
+          if (response.status !== 204 || allowOrigin !== origin ||
+              !allowMethods.includes("GET") ||
+              !allowHeaders.includes("authorization") ||
+              !allowHeaders.includes("content-type")) {
+            throw new Error("CORS preflight does not allow the Zion Admin browser origin.");
+          }
+          NODE
+      - name: Check unauthenticated API responds with readable CORS
+        run: |
+          node --input-type=module <<'NODE'
+          const base = "https://church-management-platform-api.zion-church-admin.workers.dev";
+          const origin = "https://ziontechnyp.github.io";
+          const response = await fetch(base + "/api/churches", {
+            headers: {Origin: origin}
+          });
+          const allowOrigin = response.headers.get("access-control-allow-origin");
+          const body = await response.json().catch(() => ({}));
+          console.log({status: response.status, allowOrigin, response: body.error || "JSON response"});
+          if (allowOrigin !== origin || response.status !== 401 || body.error !== "Authentication required") {
+            throw new Error("Churches API did not return the expected authenticated response with CORS.");
+          }
+          NODE
