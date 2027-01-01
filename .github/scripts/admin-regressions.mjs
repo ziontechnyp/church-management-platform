@@ -5,6 +5,7 @@ const read = (path) => readFileSync(path, "utf8");
 const worker = read("worker/index.js");
 const shell = read("docs/js/admin-shell.js");
 const modules = read("docs/modules.html");
+const attendance = read("docs/attendance.html");
 const members = read("docs/members.html");
 const quiz = read("docs/quiz-builder.html");
 const approvals = read("docs/approvals.html");
@@ -114,5 +115,15 @@ assert(approvals.includes("const canReview=me.role==='MAIN_ADMIN'"));
 assert(members.includes("const wasEditing=!!editing;"));
 assert(donations.includes("status:$('status').value"),
   "Donation form must send the selected active/inactive status");
+
+
+// Regression: role scope is tied to the currently selected church.
+assert(modules.includes("const permission=permissionFor(key,activeChurchId())"));
+assert(attendance.includes("churches=me.role==='MAIN_ADMIN'?available:available.filter"));
+assert(approvals.includes("const memberChurches=me.role==='MAIN_ADMIN'?churches:churches.filter"));
+
+// Regression: transfers and donation settings remain role-scoped at the UI and API layers.
+assert(shell.includes("'approvals.html':main||perms.some(p=>p.module_key==='members'&&p.can_view&&p.can_edit)"));
+assert(worker.includes('if(key==="donations"&&u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h)'));
 
 console.log("Admin regression checks passed.");
