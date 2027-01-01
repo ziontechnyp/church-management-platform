@@ -848,7 +848,11 @@ if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
  let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
 
  if(key==="quizzes"&&Array.isArray(b.questions)){
-  const title=clean(b.title,180),questions=Array.isArray(b.questions)?b.questions:[];
+  const title=clean(b.title,180),questions=Array.isArray(b.questions)?b.questions:[],audienceScope=String(b.audience_scope||old.audience_scope||"CHURCH").toUpperCase();
+  if(!["CHURCH","ALL","OTHERS"].includes(audienceScope))return out({error:"Choose one church, all churches or Others."},400,h);
+  if(audienceScope!=="CHURCH"&&u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can publish to All churches or Others."},403,h);
+  let nextChurch=audienceScope==="CHURCH"?clean(b.church_id||old.church_id,64):SYSTEM_CHURCH_ID;
+  if(audienceScope==="CHURCH"){const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(nextChurch).first();if(!church)return out({error:"Choose an active church."},400,h)}
   if(!title||questions.length<1||questions.length>50)return out({error:"A quiz needs a title and between 1 and 50 questions."},400,h);
   const checked=[];
   for(let i=0;i<questions.length;i++){
@@ -864,20 +868,41 @@ if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
   }
   const first=checked[0],status=["DRAFT","PUBLISHED","ARCHIVED"].includes(String(b.status||old.status).toUpperCase())?String(b.status||old.status).toUpperCase():old.status;
   try{
-   await env.DB.prepare("UPDATE quizzes SET title=?,activity_type='MULTI',description=?,question_text=?,answer_options=?,correct_answer=?,status=?,starts_at=?,ends_at=? WHERE id=?")
-    .bind(title,clean(b.description,2000)||null,first.questionText,first.options.join("\n"),first.correct,status,clean(b.starts_at,40)||null,clean(b.ends_at,40)||null,old.id).run();
+   await env.DB.prepare("UPDATE quizzes SET church_id=?,audience_scope=?,title=?,activity_type='MULTI',description=?,question_text=?,answer_options=?,correct_answer=?,status=?,starts_at=?,ends_at=? WHERE id=?")
+    .bind(nextChurch,audienceScope,title,clean(b.description,2000)||null,first.questionText,first.options.join("\n"),first.correct,status,clean(b.starts_at,40)||null,clean(b.ends_at,40)||null,old.id).run();
    await env.DB.prepare("DELETE FROM quiz_questions WHERE quiz_id=?").bind(old.id).run();
    await env.DB.batch(checked.map((q,index)=>env.DB.prepare("INSERT INTO quiz_questions(id,quiz_id,position,question_text,question_type,answer_options,correct_answer,points,explanation) VALUES(?,?,?,?,?,?,?,?,?)")
     .bind(uid(),old.id,index+1,q.questionText,q.type,JSON.stringify(q.options),q.correct,q.points,q.explanation||null)));
   }catch(err){return out({error:"The quiz could not be updated. Check its questions and choices."},400,h)}
-  await audit(env,u,"UPDATE","quiz",old.id,{questions:checked.length},ip);
-  return out({ok:true,question_count:checked.length},200,h);
+  await audit(env,u,"UPDATE","quiz",old.id,{questions:checked.length,audience_scope:audienceScope},ip);
+  return out({ok:true,question_count:checked.length,audience_scope:audienceScope},200,h);
  }
  if(!keys.length)return out({error:"No editable fields supplied"},400,h);
- if(b.church_id&&b.church_id!==old.church_id)return out({error:"Moving records between churches is not allowed here"},400,h);
- if(sheetsModuleTables[key]&&sheetsEnabled(env)){const record={};for(const k of keys)record[k]=b[k]===""?null:b[k];try{await sheetsCall(env,"update",{table:sheetsModuleTables[key],id:old.id,record});await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)}catch(err){return out({error:err.message||"Record could not be updated"},400,h)}}
+ let nextChurch=old.church_id,scope=String(old.audience_scope||"CHURCH").toUpperCase();
+ if(audienceModules.has(key)){
+  scope=String(b.audience_scope||scope||"CHURCH").toUpperCase();
+  if(!["CHURCH","ALL","OTHERS"].includes(scope))return out({error:"Choose one church, all churches or Others."},400,h);
+  if(scope!=="CHURCH"&&u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can change content to All churches or Others."},403,h);
+  if(scope==="CHURCH"){
+   nextChurch=clean(b.church_id||old.church_id,64);
+   const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(nextChurch).first();
+   if(!church)return out({error:"Choose an active church."},400,h);
+  }else nextChurch=SYSTEM_CHURCH_ID;
+  b.church_id=nextChurch;b.audience_scope=scope;
+  keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
+ }else if(b.church_id&&b.church_id!==old.church_id)return out({error:"Moving records between churches is not allowed here"},400,h);
+ if(sheetsModuleTables[key]&&sheetsEnabled(env)){
+  const record={};for(const k of keys)if(k!=="audience_scope")record[k]=b[k]===""?null:b[k];
+  try{
+   await sheetsCall(env,"update",{table:sheetsModuleTables[key],id:old.id,record});
+   if(audienceModules.has(key))await env.DB.prepare("INSERT INTO content_audiences(record_type,record_id,audience_scope,anchor_church_id,created_by) VALUES(?,?,?,?,?) ON CONFLICT(record_type,record_id) DO UPDATE SET audience_scope=excluded.audience_scope,anchor_church_id=excluded.anchor_church_id,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(key,old.id,scope,scope==="CHURCH"?nextChurch:null,u.id).run();
+   await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys,audience_scope:scope},ip);
+   return out({ok:true,audience_scope:scope},200,h);
+  }catch(err){return out({error:err.message||"Record could not be updated"},400,h)}
+ }
  let vals=keys.map(k=>b[k]===""?null:k==="amount_minor"||k.startsWith("can_")?Number(b[k]):b[k]);
  try{await env.DB.prepare("UPDATE "+def.table+" SET "+keys.map(k=>k+"=?").join(",")+" WHERE id=?").bind(...vals,old.id).run()}catch{return out({error:"Record could not be updated. Check required fields."},400,h)}
- await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys},ip);return out({ok:true},200,h)
+ await audit(env,u,"UPDATE",key,old.id,{changed_fields:keys,audience_scope:scope},ip);
+ return out({ok:true,audience_scope:scope},200,h)
 }
 return out({error:"Not found"},404,h)}catch(error){console.error("Zion API request failed",error);return out({error:"A server error occurred while processing this request. Please retry."},500,h);}}};
