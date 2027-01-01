@@ -31,12 +31,13 @@
 <script>
 const token=sessionStorage.getItem('cmp_session'),$=id=>document.getElementById(id);if(!token)location.href='index.html';
 const roles={
- CHURCH_ADMIN:{label:'Church Administrator',desc:'Broad administration access to assigned modules for the selected church scope.',modules:['dashboard','members','groups','attendance','events','songs','verses','quizzes','tests','finance','reports','notifications','settings']},
+ CHURCH_ADMIN:{label:'Church Administrator',desc:'Broad administration access to assigned modules for the selected church scope.',modules:['dashboard','members','groups','attendance','events','songs','quotes','verses','quizzes','tests','finance','reports','notifications','settings','media','prayer_requests']},
  MEMBERS_ADMIN:{label:'Members Admin',desc:'View and manage member records in the selected church scope.',modules:['members']},
  ATTENDANCE_ADMIN:{label:'Attendance Admin',desc:'Create attendance sessions and mark attendance in the selected church scope.',modules:['attendance']},
  EVENTS_ADMIN:{label:'Events Admin',desc:'Create and manage church events in the selected church scope.',modules:['events']},
  FINANCE_ADMIN:{label:'Finance Admin',desc:'Manage finance entries in the selected church scope.',modules:['finance']},
- CONTENT_ADMIN:{label:'Content Admin',desc:'Manage songs, quotes, daily verses and quizzes in the selected church scope.',modules:['songs','quotes','verses','quizzes']}
+ CONTENT_ADMIN:{label:'Content Admin',desc:'Manage songs, quotes, daily verses, media and quizzes in the selected church scope.',modules:['songs','quotes','verses','quizzes','media']},
+  PRAYER_ADMIN:{label:'Prayer Team Admin',desc:'Review prayer requests for the selected church scope.',modules:['prayer_requests']}
 };
 let churches=[],admins=[],members=[];
 async function api(path,opt={}){const r=await fetch(APP_CONFIG.API_BASE_URL+path,{...opt,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(opt.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Request failed');return d}
