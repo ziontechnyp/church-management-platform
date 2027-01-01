@@ -248,6 +248,7 @@ const defs={
   help:'Main Admin sends immediately. Small Admin requests are sent to Main Admin for approval before delivery.',
   churchRequired:true,
   fields:[
+   {key:'recipient_scope',label:'Who should receive it?',type:'select',options:[['CHURCH','One church'],['ALL','All churches'],['OTHERS','Others (people without a church)']]},
    {key:'title',label:'Notification title',required:true,placeholder:'e.g. Special Prayer Meeting'},
    {key:'message',label:'Message',type:'textarea',required:true,wide:true,placeholder:'Write a short message for the notification.'},
    {key:'target_screen',label:'When someone taps the notification, open',type:'select',options:[['home','Church home'],['events','Events'],['songs','Songs'],['quotes','Encouragement']]},
@@ -284,7 +285,10 @@ function canSeeModule(key){
 }
 function canCreateCurrent(){
  if(me?.role==='MAIN_ADMIN')return true;
- const churchId=current==='notifications'?($('entry')?.elements?.church_id?.value||activeChurchId()):activeChurchId();
+ const form=$('entry');
+ const audience=form?.elements?.audience_scope?.value||form?.elements?.recipient_scope?.value||'CHURCH';
+ if(audience!=='CHURCH')return false;
+ const churchId=form?.elements?.church_id?.value||activeChurchId();
  return !!permissionFor(current,churchId).can_create;
 }
 function setOptions(select,items,placeholder){
@@ -347,8 +351,8 @@ function addField(field){
  let input;
  if(field.key==='church_id'){
   input=document.createElement('select');input.name='church_id';
-  if(me.role==='MAIN_ADMIN'){
-   const all=document.createElement('option');all.value='*';all.textContent='All churches — create for every church';input.append(all);
+  if(me.role==='MAIN_ADMIN'&&!['events','songs','quotes','verses','quizzes','groups','media','prayer_requests','notifications'].includes(current)){
+   const all=document.createElement('option');all.value='*';all.textContent='All churches — create separately for each church';input.append(all);
   }
   const opt=document.createElement('option');opt.value='';opt.textContent=field.required?'Choose a church':'No church selected';input.append(opt);
   const scopeChurches=current==='notifications'&&me.role!=='MAIN_ADMIN'?churches.filter(ch=>permissions.some(p=>p.module_key==='notifications'&&p.church_id===ch.id&&p.can_create)):churches;
@@ -405,8 +409,10 @@ async function loadNotificationTargets(){
  finally{select.disabled=false;}
 }
 async function saveNotificationRecord(data){
- const button=$('save'),churchId=data.church_id;
- if(!churchId){formMessage('Choose one church or All churches before sending.','error');return;}
+ const button=$('save'),audience=data.recipient_scope||'CHURCH';
+ if(audience==='CHURCH'&&!data.church_id){formMessage('Choose one church before sending.','error');return;}
+ if(audience!=='CHURCH'&&me.role!=='MAIN_ADMIN'){formMessage('Only Main Admin can send to All churches or Others.','error');return;}
+ if(audience!=='CHURCH')delete data.church_id;
  button.disabled=true;button.textContent='Sending…';
  try{
   const result=await api('/api/notifications/send',{method:'POST',body:JSON.stringify(data)});
@@ -425,8 +431,31 @@ function updateQuizFields(){
 }
 function renderForm(){
  const def=defs[current];$('entry').replaceChildren();
- $('entry').append(addField({key:'church_id',label:def.churchRequired?'Church for this record':'Church (optional)',type:'church',required:!!def.churchRequired,help:def.churchRequired?'Choose the church this record belongs to.':'Choose All churches to share this record across every church, or select one church.'}));
- for(const f of def.fields)$('entry').append(addField(f));
+ const contentAudience=['events','songs','quotes','verses','quizzes','groups','media'].includes(current);
+ const notificationAudience=current==='notifications';
+ if(contentAudience){
+  const scopeField=addField({key:'audience_scope',label:'Who can see this content?',type:'select',options:[['CHURCH','One church'],['ALL','All churches'],['OTHERS','Others (people without a church)']],help:'Choose one audience. All churches and Others create one shared record, not copies.'});
+  $('entry').append(scopeField);
+ }
+ if(notificationAudience){
+  const scopeField=addField({key:'recipient_scope',label:'Who should receive it?',type:'select',options:[['CHURCH','One church'],['ALL','All churches'],['OTHERS','Others (people without a church)']],help:'All churches and Others are sent by Main Admin only.'});
+  if(me.role!=='MAIN_ADMIN'){scopeField.querySelector('select').replaceChildren(new Option('One church','CHURCH'));scopeField.querySelector('select').disabled=true;}
+  $('entry').append(scopeField);
+ }
+ const churchField=addField({key:'church_id',label:contentAudience?'Publish in this church':notificationAudience?'Target church':def.churchRequired?'Church for this record':'Church (optional)',type:'church',required:contentAudience||notificationAudience||!!def.churchRequired,help:contentAudience?'Required only when the audience is One church.':notificationAudience?'Required only when the recipient is One church.':def.churchRequired?'Choose the church this record belongs to.':'Optional church for this record.'});
+ $('entry').append(churchField);
+ for(const f of def.fields){if(['recipient_scope'].includes(f.key))continue;$('entry').append(addField(f));}
+ const scopeControl=$('entry').elements.audience_scope||$('entry').elements.recipient_scope;
+ const churchControl=$('entry').elements.church_id;
+ const syncAudience=()=>{
+  const globalScope=!!scopeControl&&scopeControl.value!=='CHURCH';
+  churchField.hidden=globalScope;
+  if(churchControl){churchControl.required=!globalScope&&(contentAudience||notificationAudience||!!def.churchRequired);churchControl.disabled=globalScope;}
+  if(notificationAudience){const target=$('entry').elements.target_item_id;if(target)target.disabled=globalScope||$('entry').elements.target_screen?.value==='home';}
+  if($('save'))$('save').hidden=!canCreateCurrent();
+ };
+ if(scopeControl){scopeControl.addEventListener('change',syncAudience);if(me.role!=='MAIN_ADMIN'){scopeControl.value='CHURCH';scopeControl.disabled=true;}}
+ syncAudience();
  if(current==='quizzes'){$('entry').elements.activity_type.addEventListener('change',updateQuizFields);updateQuizFields();}
  if(current==='notifications'){$('entry').elements.target_screen.addEventListener('change',loadNotificationTargets);$('entry').elements.church_id.addEventListener('change',()=>{loadNotificationTargets();$('save').hidden=!canCreateCurrent();});loadNotificationTargets();}
  if(current==='finance')loadFinanceEvents().catch(e=>formMessage('Could not load events: '+e.message,'error'));
@@ -489,6 +518,7 @@ async function loadRows(){
  }
  const d=await api('/api/modules/'+current+query);allRows=d.items||[];
  const cols=def.columns.slice();
+ if(['events','songs','quotes','verses','quizzes','groups','media'].includes(current))cols.push(['audience_scope','Audience']);
  if(me.role==='MAIN_ADMIN'&&church==='*')cols.unshift(['church_id','Church']);
  const hr=document.createElement('tr');for(const [key,label] of cols){const th=document.createElement('th');th.textContent=label;hr.append(th);}
  const actionHeader=document.createElement('th');actionHeader.textContent='Action';hr.append(actionHeader);$('thead').replaceChildren(hr);
@@ -515,9 +545,15 @@ async function saveRecord(){
  if(!form.reportValidity())return;
  const data=Object.fromEntries(new FormData(form));
  if(current==='notifications'){saveNotificationRecord(data);return;}
- const scope=data.church_id;delete data.church_id;
- if(editingRecord?.church_id)data.church_id=editingRecord.church_id;
- else if(scope&&scope!=='*')data.church_id=scope;
+ const chosenChurch=data.church_id||'';
+ const audienceScope=data.audience_scope||'CHURCH';
+ delete data.church_id;
+ if(['events','songs','quotes','verses','quizzes','groups','media'].includes(current)){
+  data.audience_scope=audienceScope;
+  if(audienceScope==='CHURCH'){data.church_id=editingRecord?.church_id||chosenChurch;if(!data.church_id){formMessage('Choose one church.','error');return;}}
+ }else if(editingRecord?.church_id)data.church_id=editingRecord.church_id;
+ else if(chosenChurch&&chosenChurch!=='*')data.church_id=chosenChurch;
+ const scope=chosenChurch;
  if(Object.prototype.hasOwnProperty.call(data,'amount_rupees')){
   const rupees=Number(data.amount_rupees);
   if(!Number.isFinite(rupees)||rupees<0){formMessage('Enter a valid amount in rupees.','error');return;}
@@ -532,8 +568,8 @@ async function saveRecord(){
  const button=$('save');button.disabled=true;button.textContent='Saving…';
  try{
   const url=editingRecord?'/api/modules/'+current+'/'+editingRecord.id:'/api/modules/'+current;
-  if(!editingRecord&&scope==='*'&&me.role==='MAIN_ADMIN'){
-   if(!confirm('Create this record for all '+churches.length+' churches?'))return;
+  if(!editingRecord&&scope==='*'&&me.role==='MAIN_ADMIN'&&!['events','songs','quotes','verses','quizzes','groups','media'].includes(current)){
+   if(!confirm('Create this record separately for all '+churches.length+' churches?'))return;
    for(const church of churches){await api(url,{method:'POST',body:JSON.stringify({...data,church_id:church.id})});}
   }else{await api(url,{method:editingRecord?'PATCH':'POST',body:JSON.stringify(data)});}
   formMessage(editingRecord?'Changes saved successfully.':scope==='*'&&me.role==='MAIN_ADMIN'?'Record created for all '+churches.length+' churches.':'Record saved successfully.','success');
