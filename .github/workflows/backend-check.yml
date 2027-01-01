@@ -1,4 +1,4 @@
-name: Backend syntax and migration checks
+name: Zion backend and user-app checks
 on:
   push:
     branches: [main, feature/member-bible-quiz-upi-release]
@@ -6,6 +6,10 @@ on:
     branches: [main]
     paths:
       - 'worker/**'
+      - 'docs/user/**'
+      - 'docs/quiz-builder.html'
+      - 'docs/bible-import.html'
+      - 'docs/donations.html'
       - '.github/workflows/backend-check.yml'
 jobs:
   check:
@@ -17,5 +21,24 @@ jobs:
           node-version: 22
       - name: Check Worker JavaScript syntax
         run: node --check worker/index.js
+      - name: Check inline JavaScript in user and admin pages
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, subprocess, tempfile
+          files = [Path("docs/user/index.html"), Path("docs/quiz-builder.html"), Path("docs/bible-import.html"), Path("docs/donations.html")]
+          for page in files:
+              html = page.read_text(encoding="utf-8")
+              blocks = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", html, re.S | re.I)
+              for index, source in enumerate(blocks):
+                  if not source.strip():
+                      continue
+                  with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as handle:
+                      handle.write(source)
+                      path = handle.name
+                  print(f"Checking {page} inline script {index + 1}")
+                  subprocess.run(["node", "--check", path], check=True)
+          PY
       - name: Check migration file exists
         run: test -s worker/migrations/0008_member_bible_quiz_upi.sql
