@@ -636,6 +636,13 @@ if(p==="/api/finance/events"&&req.method==="GET"){
   const perm=await env.DB.prepare("SELECT can_view,can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='finance'").bind(u.id,churchId).first();
   if(!perm||!(perm.can_view||perm.can_create))return out({error:"Access denied for this church's finance records"},403,h);
  }
+ if(sheetsEnabled(env)){
+  try{
+   const d=await sheetsCall(env,"list",{table:"Events",filters:{church_id:churchId},sort_by:"start_at",direction:"desc",limit:200});
+   const items=(d.items||[]).filter(x=>["PUBLISHED","DRAFT","ACTIVE"].includes(String(x.status||"").toUpperCase())).map(x=>({id:x.id,title:x.title,start_at:x.start_at||null}));
+   return out({items},200,h);
+  }catch(err){return out({error:err.message||"Could not load events from Google Sheets"},503,h)}
+ }
  const rows=await env.DB.prepare("SELECT id,title,start_at FROM events WHERE church_id=? AND status IN ('PUBLISHED','DRAFT','ACTIVE') ORDER BY start_at DESC LIMIT 200").bind(churchId).all();
  return out({items:rows.results||[]},200,h);
 }
@@ -668,6 +675,14 @@ if(mm&&moduleDefs[mm[1]]){
   else if(mm[1]==="finance")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id WHERE f.church_id=? ORDER BY f.created_at DESC LIMIT 200").bind(scopedChurch).all();
   else if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
   else rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? ORDER BY created_at DESC LIMIT 200").bind(scopedChurch).all();
+  if(mm[1]==="finance"&&sheetsEnabled(env)){
+   try{
+    const filters=requested&&requested!=="*"?{church_id:requested}:{};
+    const eventData=await sheetsCall(env,"list",{table:"Events",filters,limit:500,sort_by:"start_at",direction:"desc"});
+    const titles=new Map((eventData.items||[]).map(x=>[String(x.id),x.title||""]));
+    rows.results=(rows.results||[]).map(item=>({...item,event_title:item.event_id?titles.get(String(item.event_id))||null:null}));
+   }catch(err){return out({error:err.message||"Finance records loaded, but event titles could not be retrieved"},503,h)}
+  }
   if(mm[1]==="quizzes"){
    for(const quiz of (rows.results||[])){
     const questions=await env.DB.prepare("SELECT id,position,question_text,question_type,answer_options,correct_answer,points,explanation FROM quiz_questions WHERE quiz_id=? ORDER BY position").bind(quiz.id).all();
