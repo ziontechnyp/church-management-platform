@@ -109,7 +109,7 @@ if(p==="/api/health")return out({ok:true},200,h);
 
 if(p==="/api/app/register"&&req.method==="POST"){
  const b=await req.json(),requestedChurch=clean(b.church_id,64),name=clean(b.name,100),email=clean(b.email,190).toLowerCase(),phone=clean(b.phone,40),password=String(b.password||"");
- if(name.length<2||! /^\\S+@\\S+\\.\\S+$/.test(email)||password.length<10)return out({error:"Enter your name, a valid email and a password of at least 10 characters. Choosing a church is optional."},400,h);
+ if(name.length<2||! /^\S+@\S+\.\S+$/.test(email)||password.length<10)return out({error:"Enter your name, a valid email and a password of at least 10 characters. Choosing a church is optional."},400,h);
  if(requestedChurch){const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(requestedChurch).first();if(!church)return out({error:"The selected church is not active."},404,h)}
  const churchId=requestedChurch||SYSTEM_CHURCH_ID;
  const emailHash=await th(email),requesterHash=ip?await th(ip):"";
