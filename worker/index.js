@@ -685,6 +685,7 @@ if(mm&&moduleDefs[mm[1]]){
     if(type==="MCQ"&&options.length<2)return out({error:"Question "+(i+1)+" needs at least two answer choices."},400,h);
     if(type==="TRUE_FALSE"&&options.length===0)options.push("True","False");
     if(type==="TRUE_FALSE"&&options.length!==2)return out({error:"True/False questions must have exactly two choices."},400,h);
+    if(type==="TRUE_FALSE"&&!options.some(x=>x.toLowerCase()===correct.toLowerCase()))return out({error:"The correct answer must be True or False."},400,h);
     if(type==="MCQ"&&!options.some(x=>x.toLowerCase()===correct.toLowerCase()||x.toLowerCase().startsWith(correct.toLowerCase()+". ")))return out({error:"The correct answer for question "+(i+1)+" must match one of its choices."},400,h);
     checked.push({questionText,type,options,correct,points,explanation:clean(q.explanation,1000)});
    }
