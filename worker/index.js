@@ -20,9 +20,10 @@ function pushClientConfig(env){
  const senderConfigured=Boolean(env.FCM_PROJECT_ID&&env.FCM_CLIENT_EMAIL&&env.FCM_PRIVATE_KEY);
  return {configured:clientConfigured&&senderConfigured,clientConfigured,senderConfigured,firebase,vapidKey:env.FIREBASE_VAPID_KEY||""};
 }
-function notificationLink(churchId,screen,itemId){
+function notificationLink(churchId,screen,itemId,audienceScope="CHURCH"){
  const url=new URL("https://ziontechnyp.github.io/church-management-platform/user/");
- if(churchId)url.searchParams.set("church_id",churchId);
+ if(audienceScope==="OTHERS")url.searchParams.set("audience","OTHERS");
+ else if(churchId)url.searchParams.set("church_id",churchId);
  if(screen&&screen!=="home")url.searchParams.set("tab",screen);
  if(itemId)url.searchParams.set("item_id",itemId);
  return url.href;
@@ -57,14 +58,22 @@ async function sendOneFcm(env,token,title,body,link,access,platform="web"){
  return {ok:true};
 }
 async function dispatchPush(env,notification){
- const query=notification.recipient_scope==="ALL"?"SELECT token,church_id,platform FROM push_subscriptions WHERE is_active=1":"SELECT token,church_id,platform FROM push_subscriptions WHERE is_active=1 AND church_id=?";
- const rows=notification.recipient_scope==="ALL"?await env.DB.prepare(query).all():await env.DB.prepare(query).bind(notification.church_id).all();
+ const scope=String(notification.recipient_scope||"CHURCH").toUpperCase();
+ let query,bind=[];
+ if(scope==="ALL")query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1";
+ else if(scope==="OTHERS")query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1 AND audience_scope='OTHERS'";
+ else {query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1 AND audience_scope='CHURCH' AND church_id=?";bind=[notification.church_id]}
+ const rows=await (bind.length?env.DB.prepare(query).bind(...bind).all():env.DB.prepare(query).all());
  const devices=rows.results||[];
  if(!devices.length)return {status:"NO_SUBSCRIBERS",subscribers:0,sent:0,failed:0};
  const access=await fcmAccessToken(env);let sent=0,failed=0,stale=[];
  for(let start=0;start<devices.length;start+=15){
   const batch=devices.slice(start,start+15);
-  const results=await Promise.all(batch.map(async device=>({device,result:await sendOneFcm(env,device.token,notification.title,notification.message,notificationLink(device.church_id,notification.target_screen,notification.target_item_id),access,device.platform||"web").catch(error=>({ok:false,error:error.message}))})));
+  const results=await Promise.all(batch.map(async device=>{
+   const deviceAudience=String(device.audience_scope||"CHURCH").toUpperCase();
+   const link=notificationLink(device.church_id,notification.target_screen,notification.target_item_id,deviceAudience);
+   return {device,result:await sendOneFcm(env,device.token,notification.title,notification.message,link,access,device.platform||"web").catch(error=>({ok:false,error:error.message}))};
+  }));
   for(const item of results){if(item.result.ok)sent++;else{failed++;if(item.result.stale)stale.push(item.device.token);}}
  }
  if(stale.length)await env.DB.batch(stale.map(token=>env.DB.prepare("UPDATE push_subscriptions SET is_active=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token=?").bind(token)));
@@ -187,13 +196,19 @@ if(p==="/api/public/churches"&&req.method==="GET"){
 
 if(p==="/api/public/push-config"&&req.method==="GET")return out(pushClientConfig(env),200,h);
 if(p==="/api/push/register"&&req.method==="POST"){
- const b=await req.json(),churchId=clean(b.church_id,64),pushToken=clean(b.token,4096),platform=clean(b.platform,10).toLowerCase()||"web";
- if(!churchId||pushToken.length<40)return out({error:"Choose a church and provide a valid push registration token."},400,h);
+ const b=await req.json(),requestedChurch=clean(b.church_id,64),scope=String(b.audience_scope|| (requestedChurch?"CHURCH":"OTHERS")).toUpperCase(),pushToken=clean(b.token,4096),platform=clean(b.platform,10).toLowerCase()||"web";
+ if(pushToken.length<40)return out({error:"Provide a valid push registration token."},400,h);
  if(!["web","android","ios"].includes(platform))return out({error:"Unsupported push platform."},400,h);
- const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1").bind(churchId).first();
- if(!church)return out({error:"The selected church is not active."},404,h);
- await env.DB.prepare("INSERT INTO push_subscriptions(token,church_id,platform) VALUES(?,?,?) ON CONFLICT(token) DO UPDATE SET church_id=excluded.church_id,platform=excluded.platform,is_active=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(pushToken,churchId,platform).run();
- return out({ok:true,church_id:churchId},200,h);
+ if(!["CHURCH","OTHERS"].includes(scope))return out({error:"Choose a church or Others audience to register this device."},400,h);
+ let churchId=SYSTEM_CHURCH_ID;
+ if(scope==="CHURCH"){
+  if(!requestedChurch)return out({error:"Choose a church for this device."},400,h);
+  const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(requestedChurch).first();
+  if(!church)return out({error:"The selected church is not active."},404,h);
+  churchId=requestedChurch;
+ }
+ await env.DB.prepare("INSERT INTO push_subscriptions(token,church_id,platform,audience_scope) VALUES(?,?,?,?) ON CONFLICT(token) DO UPDATE SET church_id=excluded.church_id,platform=excluded.platform,audience_scope=excluded.audience_scope,is_active=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(pushToken,churchId,platform,scope).run();
+ return out({ok:true,church_id:scope==="OTHERS"?null:churchId,audience_scope:scope},200,h);
 }
 if(p==="/api/push/unregister"&&req.method==="POST"){
  const b=await req.json(),pushToken=clean(b.token,4096);if(pushToken)await env.DB.prepare("DELETE FROM push_subscriptions WHERE token=?").bind(pushToken).run();return out({ok:true},200,h);
@@ -268,18 +283,18 @@ if(p==="/api/public/content"&&req.method==="GET"){
  return out({items:safe,total:safe.length,type,audience},200,h);
 }
 if(p==="/api/public/prayer-requests"&&req.method==="POST"){
- const b=await req.json(),churchId=clean(b.church_id,64),requestText=clean(b.request_text,1500),displayName=clean(b.display_name,80);
- if(!churchId||requestText.length<10)return out({error:"Choose a church and enter a prayer request of at least 10 characters."},400,h);
- const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1").bind(churchId).first();
- if(!church)return out({error:"The selected church is not active."},404,h);
+ const b=await req.json(),requestedChurch=clean(b.church_id,64),requestText=clean(b.request_text,1500),displayName=clean(b.display_name,80),scope=requestedChurch?"CHURCH":"OTHERS";
+ if(requestText.length<10)return out({error:"Enter a prayer request of at least 10 characters."},400,h);
+ let churchId=SYSTEM_CHURCH_ID;
+ if(requestedChurch){const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(requestedChurch).first();if(!church)return out({error:"The selected church is not active."},404,h);churchId=requestedChurch;}
  const requesterHash=ip?await th(ip):null;
  if(requesterHash){
   const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM prayer_requests WHERE requester_hash=? AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(requesterHash).first();
   if(Number(recent?.n||0)>=3)return out({error:"For safety, this device can submit up to three prayer requests per hour. Please try again later."},429,h);
  }
  const id=uid(),isPrivate=b.is_private===false?0:1;
- await env.DB.prepare("INSERT INTO prayer_requests(id,church_id,display_name,request_text,is_private,status,requester_hash) VALUES(?,?,?,?,?,'PENDING',?)").bind(id,churchId,displayName||null,requestText,isPrivate,requesterHash).run();
- return out({ok:true,id,status:"PENDING",message:"Your prayer request was sent privately to the church team."},201,h);
+ await env.DB.prepare("INSERT INTO prayer_requests(id,church_id,display_name,request_text,is_private,status,requester_hash,audience_scope) VALUES(?,?,?,?,?,'PENDING',?,?)").bind(id,churchId,displayName||null,requestText,isPrivate,requesterHash,scope).run();
+ return out({ok:true,id,status:"PENDING",audience_scope:scope,message:"Your prayer request was sent privately to the church team."},201,h);
 }
 
 const quizSubmit=p.match(/^\/api\/public\/quizzes\/([0-9a-f-]+)\/submit$/i);
