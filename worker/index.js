@@ -690,63 +690,154 @@ if(p==="/api/finance/events"&&req.method==="GET"){
 }
 let mm=p.match(/^\/api\/modules\/([a-z]+)$/);
 if(mm&&moduleDefs[mm[1]]){
- const def=moduleDefs[mm[1]];
- if(mm[1]==="donations"&&u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
+ const key=mm[1],def=moduleDefs[key];
+ if(key==="donations"&&u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
  let scopedChurch=null;
  if(u.role!=="MAIN_ADMIN"){
-  if(["assignments","approvals"].includes(mm[1]))return out({error:"Access denied"},403,h);
+  if(["assignments","approvals"].includes(key))return out({error:"Access denied"},403,h);
   scopedChurch=url.searchParams.get("church_id");
-  if(req.method==="POST"){let body=await req.clone().json().catch(()=>({}));scopedChurch=body.church_id||body.from_church_id||scopedChurch}
+  if(req.method==="POST"){
+   const body=await req.clone().json().catch(()=>({}));
+   if(audienceModules.has(key)&&String(body.audience_scope||"CHURCH").toUpperCase()!=="CHURCH")return out({error:"Small Admins can publish only to their assigned church."},403,h);
+   scopedChurch=body.church_id||body.from_church_id||scopedChurch;
+  }
   if(!scopedChurch)return out({error:"Choose an assigned church"},403,h);
-  let permission=await env.DB.prepare("SELECT can_view,can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,scopedChurch,mm[1]).first();
+  const permission=await env.DB.prepare("SELECT can_view,can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,scopedChurch,key).first();
   if(!permission||!(req.method==="GET"?permission.can_view:permission.can_create))return out({error:"Access denied for this church or module"},403,h);
  }
  if(req.method==="GET"){
-  let rows,requested=url.searchParams.get("church_id");
-  if(["members","attendance","transfers","assignments","approvals"].includes(mm[1]))return out({error:"Use the dedicated management workflow for this module"},400,h);
-  let b=await req.json();
-  const isAudienceModule=audienceModules.has(mm[1]);
-  const audienceScope=isAudienceModule?String(b.audience_scope||"CHURCH").toUpperCase():"CHURCH";
-  if(isAudienceModule&&!["CHURCH","ALL","OTHERS"].includes(audienceScope))return out({error:"Choose one church, all churches or Others."},400,h);
-  if(isAudienceModule&&audienceScope!=="CHURCH"&&u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can publish to All churches or Others."},403,h);
+  const requested=url.searchParams.get("church_id")|| (u.role!=="MAIN_ADMIN"?scopedChurch:null);
+  let rows;
+  if(sheetsModuleTables[key]&&sheetsEnabled(env)){
+   try{
+    const d=await sheetsCall(env,"list",{table:sheetsModuleTables[key],limit:1000,sort_by:"created_at",direction:"desc"});
+    const metadata=await env.DB.prepare("SELECT record_id,audience_scope,anchor_church_id FROM content_audiences WHERE record_type=?").bind(key).all();
+    const map=new Map((metadata.results||[]).map(x=>[String(x.record_id),x]));
+    let items=(d.items||[]).map(item=>{
+     const meta=map.get(String(item.id)),scope=String(meta?.audience_scope||"CHURCH").toUpperCase();
+     const churchId=scope==="CHURCH"?(meta?.anchor_church_id||item.church_id):null;
+     return {...item,audience_scope:scope,church_id:churchId};
+    });
+    if(requested&&requested!=="*")items=items.filter(item=>item.audience_scope==="ALL"||(item.audience_scope==="CHURCH"&&String(item.church_id)===String(requested)));
+    if(u.role!=="MAIN_ADMIN")items=items.filter(item=>item.audience_scope==="ALL"||(item.audience_scope==="CHURCH"&&String(item.church_id)===String(scopedChurch)));
+    return out({items:items.slice(0,200)},200,h);
+   }catch(err){return out({error:err.message||"Google Sheets storage unavailable"},503,h)}
+  }
+  if(key==="quotes"&&!sheetsEnabled(env))return out({error:"Quotes storage is not configured yet"},503,h);
+  if(key==="transfers"){
+   if(u.role==="MAIN_ADMIN"&&requested&&requested!=="*")rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE from_church_id=? OR to_church_id=? ORDER BY created_at DESC LIMIT 200").bind(requested,requested).all();
+   else if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
+   else rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE from_church_id=? OR to_church_id=? ORDER BY created_at DESC LIMIT 200").bind(scopedChurch,scopedChurch).all();
+  }else if(key==="finance"&&u.role==="MAIN_ADMIN"&&requested&&requested!=="*")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id WHERE f.church_id=? ORDER BY f.created_at DESC LIMIT 200").bind(requested).all();
+  else if(key==="finance"&&u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id ORDER BY f.created_at DESC LIMIT 200").all();
+  else if(key==="finance")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id WHERE f.church_id=? ORDER BY f.created_at DESC LIMIT 200").bind(scopedChurch).all();
+  else if(u.role==="MAIN_ADMIN"&&requested&&requested!=="*"&&audienceModules.has(key))rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? OR audience_scope='ALL' ORDER BY created_at DESC LIMIT 200").bind(requested).all();
+  else if(u.role==="MAIN_ADMIN"&&requested&&requested!=="*")rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? ORDER BY created_at DESC LIMIT 200").bind(requested).all();
+  else if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
+  else if(audienceModules.has(key))rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? OR audience_scope='ALL' ORDER BY created_at DESC LIMIT 200").bind(scopedChurch).all();
+  else rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? ORDER BY created_at DESC LIMIT 200").bind(scopedChurch).all();
+  if(key==="finance"&&sheetsEnabled(env)){
+   try{
+    const filters=requested&&requested!=="*"?{church_id:requested}:{};
+    const eventData=await sheetsCall(env,"list",{table:"Events",filters,limit:500,sort_by:"start_at",direction:"desc"});
+    const titles=new Map((eventData.items||[]).map(item=>[String(item.id),item.title||""]));
+    rows.results=(rows.results||[]).map(item=>({...item,event_title:item.event_id?titles.get(String(item.event_id))||null:null}));
+   }catch(err){return out({error:err.message||"Finance records loaded, but event titles could not be retrieved"},503,h)}
+  }
+  if(key==="quizzes"){
+   for(const quiz of (rows.results||[])){
+    const questions=await env.DB.prepare("SELECT id,position,question_text,question_type,answer_options,correct_answer,points,explanation FROM quiz_questions WHERE quiz_id=? ORDER BY position").bind(quiz.id).all();
+    quiz.questions=(questions.results||[]).map(q=>{let options=[];try{options=JSON.parse(q.answer_options||"[]")}catch{options=String(q.answer_options||"").split(/\r?\n/).filter(Boolean)}return {...q,answer_options:options}});
+   }
+  }
+  return out({items:rows.results||[]},200,h);
+ }
+ if(req.method==="POST"){
+  if(["members","attendance","transfers","assignments","approvals"].includes(key))return out({error:"Use the dedicated management workflow for this module"},400,h);
+  if(key==="quizzes"){
+   const b=await req.json(),title=clean(b.title,180),audienceScope=String(b.audience_scope||"CHURCH").toUpperCase(),requestedChurch=clean(b.church_id||scopedChurch,64),questions=Array.isArray(b.questions)?b.questions:[];
+   if(!["CHURCH","ALL","OTHERS"].includes(audienceScope))return out({error:"Choose one church, all churches or Others."},400,h);
+   if(audienceScope!=="CHURCH"&&u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can publish to All churches or Others."},403,h);
+   const churchId=audienceScope==="CHURCH"?requestedChurch:SYSTEM_CHURCH_ID;
+   if(!title||(audienceScope==="CHURCH"&&!churchId)||questions.length<1||questions.length>50)return out({error:"A quiz needs a title, audience and between 1 and 50 questions."},400,h);
+   if(audienceScope==="CHURCH"){const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(churchId).first();if(!church)return out({error:"Choose an active church."},400,h)}
+   const checked=[];
+   for(let i=0;i<questions.length;i++){
+    const q=questions[i]||{},questionText=clean(q.question_text||q.question,2000),type=String(q.question_type||"MCQ").toUpperCase();
+    const options=Array.isArray(q.answer_options)?q.answer_options.map(x=>clean(String(x),200)).filter(Boolean):[];
+    const correct=clean(q.correct_answer,500),points=Math.max(1,Math.min(100,Number(q.points)||1));
+    if(!questionText||!["MCQ","TRUE_FALSE","TEXT"].includes(type)||!correct)return out({error:"Question "+(i+1)+" needs text, a supported type and a correct answer."},400,h);
+    if(type==="MCQ"&&options.length<2)return out({error:"Question "+(i+1)+" needs at least two answer choices."},400,h);
+    if(type==="TRUE_FALSE"&&options.length===0)options.push("True","False");
+    if(type==="TRUE_FALSE"&&options.length!==2)return out({error:"True/False questions need exactly two choices."},400,h);
+    if(type==="TRUE_FALSE"&&!options.some(x=>x.toLowerCase()===correct.toLowerCase()))return out({error:"The correct answer must be True or False."},400,h);
+    if(type==="MCQ"&&!options.some(x=>x.toLowerCase()===correct.toLowerCase()||x.toLowerCase().startsWith(correct.toLowerCase()+". ")))return out({error:"The correct answer for question "+(i+1)+" must match one of its choices."},400,h);
+    checked.push({questionText,type,options,correct,points,explanation:clean(q.explanation,1000)});
+   }
+   const id=uid(),first=checked[0],starts=clean(b.starts_at,40),ends=clean(b.ends_at,40),status=["DRAFT","PUBLISHED","ARCHIVED"].includes(String(b.status).toUpperCase())?String(b.status).toUpperCase():"DRAFT";
+   try{
+    await env.DB.prepare("INSERT INTO quizzes(id,church_id,audience_scope,title,activity_type,description,question_text,answer_options,correct_answer,game_style,status,starts_at,ends_at) VALUES(?,?,?,?,'MULTI',?,?,?,?,?,?,?,?)")
+     .bind(id,churchId,audienceScope,title,clean(b.description,2000)||null,first.questionText,first.options.join("\n"),first.correct,null,status,starts||null,ends||null).run();
+    await env.DB.batch(checked.map((q,index)=>env.DB.prepare("INSERT INTO quiz_questions(id,quiz_id,position,question_text,question_type,answer_options,correct_answer,points,explanation) VALUES(?,?,?,?,?,?,?,?,?)")
+     .bind(uid(),id,index+1,q.questionText,q.type,JSON.stringify(q.options),q.correct,q.points,q.explanation||null)));
+   }catch(err){return out({error:"The quiz could not be saved. Check the audience, questions and choices."},400,h)}
+   await audit(env,u,"CREATE","quiz",id,{questions:checked.length,audience_scope:audienceScope},ip);
+   return out({ok:true,id,question_count:checked.length,audience_scope:audienceScope},201,h);
+  }
+  if(key==="donations"){
+   if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
+   const b=await req.json(),audienceScope=String(b.audience_scope||"CHURCH").toUpperCase(),requestedChurch=clean(b.church_id,64),vpa=clean(b.upi_vpa,128),payee=clean(b.payee_name,100);
+   if(!["CHURCH","ALL","OTHERS"].includes(audienceScope)||!/^[-A-Za-z0-9._]{2,128}@[A-Za-z0-9.-]{2,64}$/.test(vpa)||payee.length<2)return out({error:"Choose an audience, enter a valid UPI ID and payee name."},400,h);
+   if(audienceScope==="CHURCH"){const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(requestedChurch).first();if(!church)return out({error:"Choose an active church."},400,h)}
+   const churchIds=audienceScope==="CHURCH"?[requestedChurch]:audienceScope==="OTHERS"?[SYSTEM_CHURCH_ID]:(await env.DB.prepare("SELECT id FROM churches WHERE is_active=1 AND is_system=0").all()).results.map(x=>x.id);
+   const amounts=Array.isArray(b.suggested_amounts)?b.suggested_amounts.map(Number).filter(x=>Number.isInteger(x)&&x>=1&&x<=100000):[100,200,500,1000];
+   const statements=[];
+   for(const churchId of churchIds){
+    const existing=await env.DB.prepare("SELECT id FROM donation_settings WHERE church_id=?").bind(churchId).first();
+    if(existing)statements.push(env.DB.prepare("UPDATE donation_settings SET upi_vpa=?,payee_name=?,donation_note=?,suggested_amounts_json=?,status=?,updated_by=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(vpa,payee,clean(b.donation_note,120)||"Donation to Zion Gospel Ministries",JSON.stringify(amounts),b.status==="INACTIVE"?"INACTIVE":"ACTIVE",u.id,existing.id));
+    else statements.push(env.DB.prepare("INSERT INTO donation_settings(id,church_id,upi_vpa,payee_name,donation_note,suggested_amounts_json,status,updated_by) VALUES(?,?,?,?,?,?,?,?)").bind(uid(),churchId,vpa,payee,clean(b.donation_note,120)||"Donation to Zion Gospel Ministries",JSON.stringify(amounts),b.status==="INACTIVE"?"INACTIVE":"ACTIVE",u.id));
+   }
+   if(statements.length)await env.DB.batch(statements);
+   await audit(env,u,"UPDATE","donation_settings",audienceScope==="CHURCH"?requestedChurch:audienceScope,{upi_vpa:vpa,audience_scope:audienceScope},ip);
+   return out({ok:true,saved:churchIds.length,audience_scope:audienceScope},200,h);
+  }
+  const b=await req.json(),isAudienceModule=audienceModules.has(key),audienceScope=isAudienceModule?String(b.audience_scope||"CHURCH").toUpperCase():"CHURCH";
   if(isAudienceModule){
+   if(!["CHURCH","ALL","OTHERS"].includes(audienceScope))return out({error:"Choose one church, all churches or Others."},400,h);
+   if(audienceScope!=="CHURCH"&&u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can publish to All churches or Others."},403,h);
    if(audienceScope==="CHURCH"){
-    const selected=clean(b.church_id,64);
-    if(!selected)return out({error:"Choose one church for this content."},400,h);
-    const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(selected).first();
+    const churchId=clean(b.church_id||scopedChurch,64),church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(churchId).first();
     if(!church)return out({error:"Choose an active church."},400,h);
-    b.church_id=selected;
+    b.church_id=churchId;
    }else b.church_id=SYSTEM_CHURCH_ID;
    b.audience_scope=audienceScope;
   }
-  let keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
-  if(!keys.length)return out({error:"Enter module data"},400,h);
-  if(["members","attendance","finance"].includes(mm[1])&&!b.church_id)return out({error:"Select a church"},400,h);
-  if(sheetsModuleTables[mm[1]]&&sheetsEnabled(env)){
-   const id=uid(),record={id};
-   for(const key of keys){if(key!=="audience_scope")record[key]=b[key]===""?null:b[key]}
-   if(mm[1]==="events"&&!record.church_id)return out({error:"Select a church or audience."},400,h);
-   if(mm[1]==="events"||mm[1]==="quotes")record.created_by=u.id;
+  if(["members","attendance","finance"].includes(key)&&!b.church_id)return out({error:"Select a church"},400,h);
+  if(sheetsModuleTables[key]&&sheetsEnabled(env)){
+   const keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k)),id=uid(),record={id};
+   for(const k of keys)if(k!=="audience_scope")record[k]=b[k]===""?null:b[k];
+   if(key==="events"||key==="quotes")record.created_by=u.id;
    try{
-    await sheetsCall(env,"create",{table:sheetsModuleTables[mm[1]],record});
-    if(isAudienceModule)await env.DB.prepare("INSERT INTO content_audiences(record_type,record_id,audience_scope,anchor_church_id,created_by) VALUES(?,?,?,?,?) ON CONFLICT(record_type,record_id) DO UPDATE SET audience_scope=excluded.audience_scope,anchor_church_id=excluded.anchor_church_id,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-      .bind(mm[1],id,audienceScope,audienceScope==="CHURCH"?record.church_id:null,u.id).run();
-    await audit(env,u,"CREATE",mm[1],id,{module:mm[1],audience_scope:audienceScope},ip);
+    await sheetsCall(env,"create",{table:sheetsModuleTables[key],record});
+    if(isAudienceModule)await env.DB.prepare("INSERT INTO content_audiences(record_type,record_id,audience_scope,anchor_church_id,created_by) VALUES(?,?,?,?,?) ON CONFLICT(record_type,record_id) DO UPDATE SET audience_scope=excluded.audience_scope,anchor_church_id=excluded.anchor_church_id,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(key,id,audienceScope,audienceScope==="CHURCH"?record.church_id:null,u.id).run();
+    await audit(env,u,"CREATE",key,id,{audience_scope:audienceScope},ip);
     return out({ok:true,id,audience_scope:audienceScope},201,h);
    }catch(err){return out({error:err.message||"Record could not be saved"},400,h)}
   }
-  if(mm[1]==="quotes"&&!sheetsEnabled(env))return out({error:"Quotes storage is not configured yet"},503,h);
+  if(key==="quotes"&&!sheetsEnabled(env))return out({error:"Quotes storage is not configured yet"},503,h);
+  const keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
+  if(!keys.length)return out({error:"Enter module data"},400,h);
   const id=uid(),cols=["id",...keys],vals=[id,...keys.map(k=>b[k]===""?null:k==="amount_minor"||k.startsWith("can_")?Number(b[k]):b[k])];
-  if(mm[1]==="attendance"||mm[1]==="events"||mm[1]==="finance"){cols.push("created_by");vals.push(u.id)}
-  if(mm[1]==="notifications"){cols.push("requested_by");vals.push(u.id)}
-  if(mm[1]==="transfers"){cols.push("requested_by");vals.push(u.id)}
-  if(mm[1]==="media"){cols.push("created_by");vals.push(u.id)}
-  let sql="INSERT INTO "+def.table+"("+cols.join(",")+") VALUES("+cols.map(()=>"?").join(",")+")";
-  try{await env.DB.prepare(sql).bind(...vals).run()}catch(err){return out({error:"Could not save this record. Check required fields and linked records."},400,h)}
-  await audit(env,u,"CREATE",mm[1],id,{module:mm[1],audience_scope:audienceScope},ip);
+  if(key==="events"||key==="finance"){cols.push("created_by");vals.push(u.id)}
+  if(key==="notifications"){cols.push("requested_by");vals.push(u.id)}
+  if(key==="media"){cols.push("created_by");vals.push(u.id)}
+  try{await env.DB.prepare("INSERT INTO "+def.table+"("+cols.join(",")+") VALUES("+cols.map(()=>"?").join(",")+")").bind(...vals).run()}
+  catch(err){return out({error:"Could not save this record. Check required fields and linked records."},400,h)}
+  await audit(env,u,"CREATE",key,id,{module:key,audience_scope:audienceScope},ip);
   return out({ok:true,id,audience_scope:audienceScope},201,h);
  }
 }
+
 let moduleRecordRoute=p.match(/^\/api\/modules\/([a-z]+)\/([0-9a-f-]+)$/i);
 if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
  const key=moduleRecordRoute[1],def=moduleDefs[key];
