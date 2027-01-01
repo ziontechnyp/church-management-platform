@@ -182,12 +182,18 @@ if(p==="/api/public/bible/download"&&req.method==="GET"){
  return out({translation,verses:rows.results||[],total,next_offset:nextOffset<total?nextOffset:null,complete:nextOffset>=total},200,h);
 }
 if(p==="/api/public/donation-settings"&&req.method==="GET"){
- const churchId=clean(url.searchParams.get("church_id"),64);
+ const audience=String(url.searchParams.get("audience")||"CHURCH").toUpperCase(),requestedChurch=clean(url.searchParams.get("church_id"),64);
+ if(audience==="ALL"){
+  const rows=await env.DB.prepare("SELECT d.upi_vpa,d.payee_name,d.donation_note,d.suggested_amounts_json,c.id church_id,c.name church_name FROM donation_settings d JOIN churches c ON c.id=d.church_id WHERE d.status='ACTIVE' AND c.is_active=1 AND c.is_system=0 ORDER BY c.name").all();
+  const donations=(rows.results||[]).map(row=>{let amounts=[];try{amounts=JSON.parse(row.suggested_amounts_json||"[]")}catch{}return {...row,suggested_amounts:amounts}});
+  return out({configured:donations.length>0,audience_scope:"ALL",donations},200,h);
+ }
+ const churchId=audience==="OTHERS"?SYSTEM_CHURCH_ID:requestedChurch;
  if(!churchId)return out({configured:false},200,h);
  const row=await env.DB.prepare("SELECT upi_vpa,payee_name,donation_note,suggested_amounts_json FROM donation_settings WHERE church_id=? AND status='ACTIVE'").bind(churchId).first();
- if(!row)return out({configured:false},200,h);
+ if(!row)return out({configured:false,audience_scope:audience},200,h);
  let amounts=[];try{amounts=JSON.parse(row.suggested_amounts_json||"[]")}catch{}
- return out({configured:true,upi_vpa:row.upi_vpa,payee_name:row.payee_name,donation_note:row.donation_note,suggested_amounts:amounts},200,h);
+ return out({configured:true,audience_scope:audience,upi_vpa:row.upi_vpa,payee_name:row.payee_name,donation_note:row.donation_note,suggested_amounts:amounts},200,h);
 }
 if(p==="/api/public/churches"&&req.method==="GET"){
  let rows=await env.DB.prepare("SELECT id,name,code,city,state,country,address_line1,address_line2,postal_code,website,latitude,longitude FROM churches WHERE is_active=1 AND is_system=0 ORDER BY name COLLATE NOCASE LIMIT 250").all();
