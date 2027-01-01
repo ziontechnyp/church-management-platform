@@ -70,7 +70,7 @@ const bibleRoute = worker.indexOf('if(p==="/api/admin/bible/translations"');
 const sheetsStatusRoute = worker.indexOf('if(p==="/api/storage/status"');
 assert(bibleRoute >= 0 && bibleRoute < sheetsStatusRoute,
   "Bible translation import routes must be reachable independently of Sheets status");
-assert.equal((worker.match(/if\(p==="\\/api\\/storage\\/status"/g) || []).length, 1,
+assert.equal(worker.split('if(p==="/api/storage/status"').length - 1, 1,
   "There must be exactly one Sheets storage status route");
 
 // Regression: Small Admin member listing must read the selected permission field.
