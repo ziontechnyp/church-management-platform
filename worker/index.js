@@ -322,7 +322,7 @@ if(quizSubmit&&req.method==="POST"){
 if(p==="/api/setup"&&req.method==="POST"){if(!env.BOOTSTRAP_TOKEN||req.headers.get("X-Bootstrap-Token")!==env.BOOTSTRAP_TOKEN)return out({error:"Unauthorized"},401,h);let c=await env.DB.prepare("SELECT COUNT(*) n FROM users").first();if(c.n)return out({error:"Setup already completed"},409,h);let b=await req.json(),name=clean(b.name,100),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||password.length<12)return out({error:"Enter a valid name, email and password of at least 12 characters"},400,h);let id=uid();await env.DB.prepare("INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)").bind(id,name,email,await hash(password)).run();await audit(env,{id},"CREATE","user",id,{email},ip);return out({ok:true,message:"Admin created; delete BOOTSTRAP_TOKEN now"},201,h)}
 if(p==="/api/login"&&req.method==="POST"){let b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||""),u=await env.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role,u.password_hash FROM users u LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE u.email=? AND u.is_active=1 AND (a.user_id IS NULL OR a.is_active=1)").bind(email).first();if(!u||!await check(password,u.password_hash))return out({error:"Invalid email or password"},401,h);let t=enc(crypto.getRandomValues(new Uint8Array(32))),ex=new Date(Date.now()+28800000).toISOString();await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(uid(),u.id,await th(t),ex).run();return out({token:t,user:{id:u.id,name:u.name,email:u.email,role:u.role},expiresAt:ex},200,h)}
 let u=await auth(req,env);if(!u)return out({error:"Authentication required"},401,h);
-if(p==="/api/storage/status"&&req.method==="GET"){
+
 if(p==="/api/admin/bible/translations"&&req.method==="POST"){
  if(u.role!=="MAIN_ADMIN")return out({error:"Main Admin only"},403,h);
  const b=await req.json(),code=clean(b.code,32).toUpperCase(),name=clean(b.name,120),language=clean(b.language,40),licenseName=clean(b.license_name,160),licenseUrl=clean(b.license_url,500),copyrightNotice=clean(b.copyright_notice,500);
@@ -417,7 +417,7 @@ if(attendanceRoute&&req.method==="POST"){
 let memberIdRoute=p.match(/^\/api\/members\/([0-9a-f-]+)$/i);
 if(p==="/api/members"&&req.method==="GET"){
  let churchId=url.searchParams.get("church_id"),q=clean(url.searchParams.get("q"),100);
- if(u.role!=="MAIN_ADMIN"){if(!churchId)return out({error:"Choose an assigned church"},403,h);let perm=await env.DB.prepare("SELECT can_view FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='members'").bind(u.id,churchId).first();if(!perm?.allowed)return out({error:"Access denied"},403,h)}
+ if(u.role!=="MAIN_ADMIN"){if(!churchId)return out({error:"Choose an assigned church"},403,h);let perm=await env.DB.prepare("SELECT can_view FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='members'").bind(u.id,churchId).first();if(!perm?.can_view)return out({error:"Access denied"},403,h)}
  if(sheetsEnabled(env)){try{const d=await sheetsCall(env,"list",{table:"Members",filters:churchId&&churchId!=="*"?{church_id:churchId}:{},q,sort_by:"name",limit:500});return out({members:d.items||[]},200,h)}catch(err){return out({error:err.message||"Google Sheets storage unavailable"},503,h)}}
  let sql="SELECT id,church_id,member_code,name,email,phone,gender,date_of_birth,address,city,status,joined_at,created_at FROM members WHERE (name LIKE ? OR member_code LIKE ? OR email LIKE ? OR phone LIKE ?)",args=["%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%"];
  if(churchId&&churchId!=="*"){sql+=" AND church_id=?";args.push(churchId)}
@@ -713,7 +713,7 @@ if(mm&&moduleDefs[mm[1]]){
    if(existing)await env.DB.prepare("UPDATE donation_settings SET upi_vpa=?,payee_name=?,donation_note=?,suggested_amounts_json=?,status=?,updated_by=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
     .bind(vpa,payee,clean(b.donation_note,120)||"Donation to Zion Gospel Ministries",JSON.stringify(amounts),b.status==="INACTIVE"?"INACTIVE":"ACTIVE",u.id,existing.id).run();
    else await env.DB.prepare("INSERT INTO donation_settings(id,church_id,upi_vpa,payee_name,donation_note,suggested_amounts_json,status,updated_by) VALUES(?,?,?,?,?,?,?,?)")
-    .bind(uid(),churchId,vpa,payee,clean(b.donation_note,120)||"Donation to Zion Gospel Ministries",JSON.stringify(amounts),"ACTIVE",u.id).run();
+    .bind(uid(),churchId,vpa,payee,clean(b.donation_note,120)||"Donation to Zion Gospel Ministries",JSON.stringify(amounts),b.status==="INACTIVE"?"INACTIVE":"ACTIVE",u.id).run();
    await audit(env,u,"UPDATE","donation_settings",churchId,{upi_vpa:vpa},ip);
    return out({ok:true},200,h);
   }
