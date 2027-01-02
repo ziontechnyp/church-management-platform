@@ -23,7 +23,8 @@ async function loadNotifications(){
  for(const n of d.notifications){
   const tr=document.createElement('tr');td(tr,n.title);
   const isAll=n.recipient_scope==='ALL'||n.audience==='ALL';
-  td(tr,isAll?'All users — church and non-church':(n.church_name||'One church'));
+  const isOthers=n.recipient_scope==='OTHERS';
+  td(tr,isAll?'All users — church and non-church':isOthers?'Others — no church':(n.church_name||'One church'));
   td(tr,(n.target_screen||'home').replace(/^./,x=>x.toUpperCase())+(n.target_item_title?' · '+n.target_item_title:''));
   td(tr,n.message);td(tr,n.requester_name);
   const cell=td(tr,''),badge=document.createElement('span');
