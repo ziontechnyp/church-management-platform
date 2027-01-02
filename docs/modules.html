@@ -255,7 +255,7 @@ const defs={
     {key:'status',label:'Review status',type:'select',options:[['PENDING','Pending review'],['APPROVED','Approved'],['ARCHIVED','Archived']]},
     {key:'review_note',label:'Internal review note',type:'textarea',wide:true,placeholder:'Internal note — not visible to the requester'}
    ],
-   columns:[['church_id','Received by'],['display_name','Name'],['category','Category'],['urgency','Priority'],['requester_email','Email'],['requester_phone','Phone'],['request_text','Prayer request'],['is_private','Privacy'],['status','Status'],['created_at','Submitted']]
+   columns:[['church_id','Received by'],['display_name','Name'],['category','Category'],['urgency','Priority'],['requester_email','Email'],['requester_phone','Phone'],['requester_city','City'],['preferred_contact','Preferred response'],['request_text','Full prayer request'],['is_private','Privacy'],['status','Status'],['created_at','Submitted']]
   },
  notifications:{
   label:'Push notifications',category:'Member activities',icon:'✉',
@@ -590,6 +590,10 @@ function humanValue(key,value,row){
  if(key==='church_id')return row?.recipient_scope==='ALL'?'All users':value==='__zion_independent__'?'Others — no church':(churches.find(c=>c.id===value)?.name||'—');
  if(key==='amount_minor')return '₹'+(Number(value)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
  if(key==='entry_type')return value==='INCOME'?'Income':'Expense';
+ if(key==='is_private')return String(value)==='1'||value===true?'Private — prayer team only':'Can be shared';
+ if(key==='preferred_contact')return ({NONE:'No response needed',EMAIL:'Email',PHONE:'Phone',WHATSAPP:'WhatsApp'})[value]||String(value);
+ if(key==='category')return String(value).replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+ if(key==='urgency')return value==='URGENT'?'Urgent':'Normal';
  if(key==='is_active')return String(value)==='1'||value===true?'Active':'Inactive';
  if(key==='status')return String(value).replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
  if(key==='target_screen')return ({home:'Church home',events:'Events',songs:'Songs',quotes:'Encouragement'})[value]||String(value);
@@ -599,10 +603,46 @@ function humanValue(key,value,row){
  if(key==='verse_date'||key==='entry_date')return String(value).slice(0,10);
  return String(value);
 }
-function appendCell(row,value){
- const td=document.createElement('td');td.textContent=value;
- if(String(value).length>75){td.textContent=String(value).slice(0,72)+'…';td.title=String(value);}
+function appendCell(row,value,key,item){
+ const td=document.createElement('td');
+ if(key==='request_text'&&item){
+  const details=document.createElement('details'),summary=document.createElement('summary'),full=document.createElement('p');
+  summary.textContent='Read full request';full.textContent=item.request_text||'';full.style.whiteSpace='pre-wrap';full.style.minWidth='220px';
+  details.append(summary,full);td.append(details);
+ }else{
+  td.textContent=value;
+  if(String(value).length>75){td.textContent=String(value).slice(0,72)+'…';td.title=String(value);}
+ }
  row.append(td);
+}
+const notifyableContent=new Set(['events','songs','quotes','verses','quizzes','groups','media']);
+function canNotifyContentItem(item){
+ if(me?.role==='MAIN_ADMIN')return true;
+ const churchId=item.church_id||activeChurchId();
+ return !!(churchId&&permissionFor('notifications',churchId).can_create);
+}
+function contentItemTitle(item){
+ return item.title||item.name||item.quote_text||item.reference||'New church content';
+}
+async function notifyContentItem(item,button){
+ const scope=String(item.audience_scope||'CHURCH').toUpperCase();
+ const audience=scope==='ALL'?'all users (church and non-church)':scope==='OTHERS'?'people using Zion without a church':'the selected church';
+ if(!confirm('Send a notification about "'+contentItemTitle(item)+'" to '+audience+'?'))return;
+ button.disabled=true;button.textContent='Sending…';
+ try{
+  const result=await api('/api/modules/'+current+'/'+encodeURIComponent(item.id)+'/notify',{method:'POST',body:JSON.stringify({})});
+  const sentAt=result.sent_at?' Sent at '+new Date(result.sent_at).toLocaleString()+'.':'';
+  const detail=result.status==='PENDING'
+   ?'Notification request sent to Main Admin for approval.'
+   :result.status==='NO_SUBSCRIBERS'
+    ?'Content was shared, but no devices are registered for this audience yet.'
+    :'Notification sent to '+(result.sent||0)+' device(s).'+(result.failed?' '+result.failed+' device(s) failed.':'')+sentAt;
+  message(detail,'success');
+  button.textContent=result.status==='PENDING'?'Requested':'Notified';
+ }catch(error){
+  message(error.message||'The notification could not be sent.','error');
+  button.disabled=false;button.textContent='Notify users';
+ }
 }
 async function loadRows(){
  if(!current)return;
@@ -619,15 +659,23 @@ async function loadRows(){
  const hr=document.createElement('tr');for(const [key,label] of cols){const th=document.createElement('th');th.textContent=label;hr.append(th);}
  const actionHeader=document.createElement('th');actionHeader.textContent='Action';hr.append(actionHeader);$('thead').replaceChildren(hr);
  const body=$('tbody');body.replaceChildren();
- $('recordCount').textContent=allRows.length+' '+(allRows.length===1?'record':'records');
+ $('recordCount').textContent=current==='prayer_requests'
+  ?allRows.length+' prayer requests · '+allRows.filter(x=>String(x.status).toUpperCase()==='PENDING').length+' awaiting review'
+  :allRows.length+' '+(allRows.length===1?'record':'records');
  if(!allRows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=cols.length+1;td.textContent='No records here yet. Add the first one using the form.';tr.append(td);body.append(tr);return;}
  for(const item of allRows){
   const tr=document.createElement('tr');
-  for(const [key] of cols)appendCell(tr,humanValue(key,item[key],item));
+  for(const [key] of cols)appendCell(tr,humanValue(key,item[key],item),key,item);
   const action=document.createElement('td');
   const canEdit=me.role==='MAIN_ADMIN'||!!permissionFor(current,item.church_id).can_edit;
-  if(canEdit){const b=document.createElement('button');b.type='button';b.className='secondary module-edit';b.textContent='Edit';b.addEventListener('click',()=>editRecord(item));action.append(b);}
+  if(canEdit){const edit=document.createElement('button');edit.type='button';edit.className='secondary module-edit';edit.textContent='Edit';edit.addEventListener('click',()=>editRecord(item));action.append(edit);}
   else action.textContent='View only';
+  const canNotify=notifyableContent.has(current)&&canNotifyContentItem(item)&&
+   (current==='groups'?Number(item.is_active)!==0:String(item.status||'').toUpperCase()==='PUBLISHED');
+  if(canNotify){
+   const notify=document.createElement('button');notify.type='button';notify.className='secondary module-notify';notify.textContent='Notify users';
+   notify.style.marginLeft='6px';notify.addEventListener('click',()=>notifyContentItem(item,notify));action.append(notify);
+  }
   tr.append(action);body.append(tr);
  }
 }
