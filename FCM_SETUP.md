@@ -1,70 +1,87 @@
-# Firebase Cloud Messaging Setup
-
-> **This guide is only for the optional GitHub Pages browser preview.** It uses Firebase Web SDK script tags, a VAPID key and a browser service worker. It does not configure push notifications for the Android or iOS store apps.
->
-> For the native mobile app, follow [MOBILE_APP_SETUP.md](MOBILE_APP_SETUP.md): register Android and iOS apps in Firebase, add `google-services.json` and `GoogleService-Info.plist`, configure APNs, and set the Cloudflare Worker sender credentials. Do not use the Web App config or VAPID key as a replacement for native Firebase platform files.
-
 # Firebase Cloud Messaging setup for Zion
 
-The push-notification code is deployed, but real delivery stays unavailable until a Firebase project and its credentials are added to the Cloudflare Worker. Keep every service-account private key in Cloudflare Secrets only. Never add it to GitHub or share it in chat.
+Zion uses one Firebase project for the native Android app and the optional browser/PWA push experience. The Android app contains both User and Admin screens. iOS access is web-only; do not create or configure an iOS native app or APNs key for this architecture.
 
-## 1. Create or select a Firebase project
+The Cloudflare Worker sends notifications using the Firebase Cloud Messaging HTTP v1 API. Keep the service-account private key in Cloudflare Secrets only. Never commit it to GitHub or share it in chat.
 
-1. Open https://console.firebase.google.com/ and create a Firebase project for Zion, or select the project you already use.
-2. In Project settings → General, register a Web app. Copy its Firebase configuration values.
-3. In Project settings → Cloud Messaging → Web Push certificates, generate a key pair and copy the public VAPID key.
-4. In the Google Cloud project, ensure the Firebase Cloud Messaging API (V1) is enabled. For older projects, also ensure the Firebase Installations / FCM registration APIs required by the Web SDK are enabled.
+## 1. Firebase project
 
-## 2. Give the sender service account the minimum required role
+Use the existing Firebase project for Zion (the current Android configuration is registered to zion-church-platform-2027).
+
+For Android:
+1. In Firebase Project settings → General, register the Android app with package name com.ziontechnyp.churchplatform.
+2. Download google-services.json and place it at zion-native-android-starter/app/google-services.json in the native Android repository.
+3. Keep the Firebase Messaging dependency and service declarations in the native Android project.
+4. Rebuild the Android app after replacing Firebase configuration.
+
+For the optional browser/PWA push:
+1. Register a Web app in the same Firebase project.
+2. Copy its public Firebase config values.
+3. In Project settings → Cloud Messaging → Web Push certificates, create a VAPID key pair and copy the public key.
+
+The Web App config and VAPID key are only for browser subscriptions. They are not substitutes for google-services.json in Android.
+
+## 2. Sender service account
 
 1. In Firebase Project settings → Service accounts, open Google Cloud service-account management.
-2. Create a dedicated service account for the Zion Worker.
-3. In Google Cloud IAM, grant that service account **Firebase Cloud Messaging API Admin** (\`roles/firebasecloudmessaging.admin\`) on the target Firebase project. This role includes permission to send through the FCM API.
-4. Generate a JSON key for that service account. Keep the JSON file private. Only its \`client_email\` and \`private_key\` values are needed by this Worker.
+2. Create or select a dedicated service account for the Zion Worker.
+3. Grant it Firebase Cloud Messaging API Admin (roles/firebasecloudmessaging.admin) on the Firebase project.
+4. Generate a JSON key. Keep the JSON file private; only its client_email and private_key values are used by the Worker.
 
-## 3. Add variables and secrets to Cloudflare
+## 3. Cloudflare Worker variables and secrets
 
-Open the Cloudflare Dashboard → Workers & Pages → \`church-management-platform-api\` → Settings → Variables and Secrets.
+Open Cloudflare Dashboard → Workers & Pages → church-management-platform-api → Settings → Variables and Secrets.
 
-Add these as ordinary text variables (Firebase web configuration values are public client identifiers):
+Set these ordinary text variables:
 
-- \`FIREBASE_API_KEY\` — \`apiKey\` from the Firebase web-app config.
-- \`FIREBASE_AUTH_DOMAIN\` — \`authDomain\` (optional for FCM, but safe to add).
-- \`FIREBASE_PROJECT_ID\` — \`projectId\`.
-- \`FIREBASE_STORAGE_BUCKET\` — \`storageBucket\` (optional).
-- \`FIREBASE_MESSAGING_SENDER_ID\` — \`messagingSenderId\`.
-- \`FIREBASE_APP_ID\` — \`appId\`.
-- \`FIREBASE_VAPID_KEY\` — the public Web Push certificate key from Firebase.
-- \`FCM_PROJECT_ID\` — the same Firebase project ID.
-- \`FCM_CLIENT_EMAIL\` — \`client_email\` from the dedicated service-account JSON.
+- FCM_PROJECT_ID — Firebase project ID.
+- FCM_CLIENT_EMAIL — client_email from the service-account JSON.
+- FIREBASE_API_KEY — apiKey from the Web app config (browser push only).
+- FIREBASE_AUTH_DOMAIN — authDomain from the Web app config (browser push only).
+- FIREBASE_PROJECT_ID — projectId (browser push only).
+- FIREBASE_STORAGE_BUCKET — storageBucket if provided (browser push only).
+- FIREBASE_MESSAGING_SENDER_ID — messagingSenderId (browser push only).
+- FIREBASE_APP_ID — appId (browser push only).
+- FIREBASE_VAPID_KEY — public Web Push key (browser push only).
 
-Add this as a **Secret** (not an ordinary variable):
+Set this as a Cloudflare Secret:
 
-- \`FCM_PRIVATE_KEY\` — the complete \`private_key\` value from the service-account JSON, including the BEGIN/END lines. Preserve its line breaks.
+- FCM_PRIVATE_KEY — the complete private_key value, including BEGIN/END lines. Preserve line breaks.
 
-Save the Worker settings. Do not paste the private key into GitHub, the app, or this chat.
+Save the Worker settings. Never paste the private key into GitHub, the Android app, or chat.
 
-## 4. Enable notifications on a device
+## 4. Register devices
 
-1. Open https://ziontechnyp.github.io/church-management-platform/user/
-2. Select the church whose announcements you want to receive.
-3. Press **Enable notifications** and allow browser notifications.
-4. Repeat on each device/browser that should receive notifications.
+### Native Android
 
-A device is subscribed to the church selected when it enabled notifications. Changing the church in the user app moves that browser's subscription to the newly selected church.
+The native app handles Firebase Messaging registration after the user chooses a church or continues as Others. There is no separate in-app notification enable screen. Android itself controls notification permission; on eligible Android versions the app requests it automatically on first launch.
 
-## 5. Send a test
+Test on a physical device:
+- Fresh install and notification permission.
+- User chooses a church, then receives a church notification.
+- User continues as Others, then receives an Others-only notification.
+- Foreground and background notification display.
+- Tap notification and confirm it opens the correct content destination.
+- Change church and verify the subscription audience changes.
+- Token refresh and invalid-token cleanup.
+
+### iOS website
+
+iOS uses the responsive User website in Safari, not a native iOS app. Browser push is optional and uses the Web SDK/VAPID configuration above. Use the website's own notification opt-in flow and test it on supported Safari/iOS configurations. No APNs native app configuration is part of this release.
+
+## 5. Send and review notifications
 
 1. Sign in to Zion Admin as Main Admin.
-2. Open Church content → Push notifications.
-3. Choose the church, enter a short title and message, and choose the destination screen.
-4. Optionally choose a published event, song or encouragement item to open directly.
-5. Send. The saved record reports how many devices FCM accepted and whether any failed.
+2. Open Church content → Push notifications, or use Notify users on a published content item.
+3. Confirm the audience: the selected church, Others, or All users (church and non-church devices).
+4. Send. The saved request reports how many device tokens FCM accepted and how many failed.
 
-Small Admins submit notification requests for Main Admin approval. Approving a request sends it through FCM.
+Small Admins can request notifications only within their assigned church and need notification permission. Main Admin can approve or reject pending requests. Main Admin can send published-content notifications to the saved audience of that item.
 
-## Current targeting boundary
+An FCM accepted count means Firebase accepted the send request; it is not proof that a person opened or read the notification. A successful device test is still required.
 
-The current user app is a public church-content app with a church selector, not a member sign-in. Push targeting is therefore to devices that opted in for a selected church (or all subscribed church devices for Main Admin). It cannot yet reliably target a named member or a ministry/group membership. That requires member authentication and linking each device subscription to a member or group membership first.
+## Targeting boundary
 
-The current deep-link destinations are Church home, Events, Songs and Encouragement. A specific published item can be selected for one church; an all-church send opens the chosen section in each device's own church.
+Push targeting currently uses device subscriptions and their saved audience (church ID or Others). It does not yet support targeting an individual named member or arbitrary ministry membership. That needs a deliberate member-device and group-membership model before being enabled.
+
+Notification links route to supported User app destinations, including events, songs, encouragement, quizzes, verses, groups, videos and audiobooks where configured.
