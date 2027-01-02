@@ -116,8 +116,8 @@ assert(worker.includes("WHERE church_id=? OR church_id=? ORDER BY created_at DES
 assert(worker.includes("function financeValidation(entry)") &&
   worker.includes("Number.isSafeInteger(amount)||amount<=0"),
   "Finance API must reject zero, negative and unsafe amounts");
-assert(worker.includes("parsed.toISOString().slice(0,10)!==date"),
-  "Finance API must reject impossible calendar dates");
+assert(worker.includes('const dateParts=date.split("-")') && worker.includes('parsed.toISOString().slice(0,10)!==date'),
+  "Finance API must reject malformed and impossible calendar dates");
 assert(worker.includes("general_income_minor") && worker.includes("general_expense_minor") &&
   worker.includes("general_balance_minor"),
   "Finance API must return general ledger totals in addition to event totals");
