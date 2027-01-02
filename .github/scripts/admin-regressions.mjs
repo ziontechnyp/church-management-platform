@@ -86,8 +86,8 @@ assert(worker.includes('b.status==="INACTIVE"?"INACTIVE":"ACTIVE"'),
   "New UPI settings must honor the selected status");
 
 // Regression: finance event picker and finance list must use the configured Sheets store.
-assert(worker.includes('table:"Events",filters:{church_id:churchId}'),
-  "Finance event picker must read Events from Google Sheets when Sheets storage is enabled");
+assert(worker.includes('table:"Events",filters:allChurches?{}:{church_id:churchId}'),
+  "Finance event picker must read events from Google Sheets for one church and all churches");
 assert(worker.includes('const titles=new Map((eventData.items||[]).map(x=>[String(x.id),x.title||""]))'),
   "Finance records must hydrate event titles from Google Sheets");
 
