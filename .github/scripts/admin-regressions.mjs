@@ -85,6 +85,12 @@ assert(worker.includes('if(!perm?.can_view)return out({error:"Access denied"},40
 assert(worker.includes('b.status==="INACTIVE"?"INACTIVE":"ACTIVE"'),
   "New UPI settings must honor the selected status");
 
+// Regression: Admin login must rate-limit failed attempts using the existing auth attempt ledger.
+assert(worker.includes('if(p==="/api/login"&&req.method==="POST")') &&
+  worker.includes("Too many sign-in attempts. Please try again later.") &&
+  worker.includes("succeeded=0 AND created_at>=strftime"),
+  "Admin sign-in must throttle repeated failed attempts");
+
 // Regression: finance event picker and finance list must use the configured Sheets store.
 assert(worker.includes('table:"Events",filters:allChurches?{}:{church_id:churchId}'),
   "Finance event picker must read events from Google Sheets for one church and all churches");
