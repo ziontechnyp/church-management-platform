@@ -2,6 +2,18 @@ const allowedOrigins=e=>new Set(["https://ziontechnyp.github.io",e.ALLOWED_ORIGI
 const cors=(o,e)=>({"Access-Control-Allow-Origin":allowedOrigins(e).has(o)?o:"null","Access-Control-Allow-Methods":"GET,POST,PUT,PATCH,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization,X-Bootstrap-Token","Access-Control-Max-Age":"86400","Vary":"Origin"});
 const out=(x,s=200,h={})=>new Response(JSON.stringify(x),{status:s,headers:{"Content-Type":"application/json",...h}});
 const clean=(x,n=160)=>typeof x==="string"?x.trim().slice(0,n):"";
+function financeValidation(entry){
+ const amount=Number(entry.amount_minor);
+ if(!Number.isSafeInteger(amount)||amount<=0)return "Enter a valid amount greater than ₹0.";
+ if(!clean(entry.category,80))return "Enter a finance category.";
+ const date=clean(entry.entry_date,10);
+ if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return "Choose a valid transaction date.";
+ const parsed=new Date(date+"T00:00:00.000Z");
+ if(Number.isNaN(parsed.valueOf())||parsed.toISOString().slice(0,10)!==date)return "Choose a real calendar date.";
+ if(String(entry.currency||"INR").toUpperCase()!=="INR")return "Finance records currently support INR only.";
+ return "";
+}
+
 const uid=()=>crypto.randomUUID();
 const enc=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 async function pw(p,s){let k=await crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]);return enc(await crypto.subtle.deriveBits({name:"PBKDF2",salt:s,iterations:100000,hash:"SHA-256"},k,256))}
@@ -772,21 +784,32 @@ if(p==="/api/finance/events"&&req.method==="GET"){
   const perm=await env.DB.prepare("SELECT can_view,can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='finance'").bind(u.id,churchId).first();
   if(!perm||!(perm.can_view||perm.can_create))return out({error:"Access denied for this church's finance records"},403,h);
  }
+ const totalRow=await env.DB.prepare("SELECT COUNT(*) AS entry_count,COALESCE(SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END),0) income_minor,COALESCE(SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END),0) expense_minor,COALESCE(SUM(CASE WHEN (event_id IS NULL OR event_id='') AND entry_type='INCOME' THEN amount_minor ELSE 0 END),0) general_income_minor,COALESCE(SUM(CASE WHEN (event_id IS NULL OR event_id='') AND entry_type='EXPENSE' THEN amount_minor ELSE 0 END),0) general_expense_minor,SUM(CASE WHEN event_id IS NULL OR event_id='' THEN 1 ELSE 0 END) general_count FROM finance_entries WHERE church_id=?").bind(churchId).first();
+ const totals={
+  entry_count:Number(totalRow?.entry_count||0),
+  income_minor:Number(totalRow?.income_minor||0),
+  expense_minor:Number(totalRow?.expense_minor||0),
+  balance_minor:Number(totalRow?.income_minor||0)-Number(totalRow?.expense_minor||0),
+  general_count:Number(totalRow?.general_count||0),
+  general_income_minor:Number(totalRow?.general_income_minor||0),
+  general_expense_minor:Number(totalRow?.general_expense_minor||0),
+  general_balance_minor:Number(totalRow?.general_income_minor||0)-Number(totalRow?.general_expense_minor||0)
+ };
  if(sheetsEnabled(env)){
   try{
    const d=await sheetsCall(env,"list",{table:"Events",filters:{church_id:churchId},sort_by:"start_at",direction:"desc",limit:200});
    const items=(d.items||[]).filter(x=>["PUBLISHED","DRAFT","ACTIVE","COMPLETED","ARCHIVED"].includes(String(x.status||"").toUpperCase())).map(x=>({id:x.id,title:x.title,start_at:x.start_at||null,end_at:x.end_at||null}));
-   const sums=await env.DB.prepare("SELECT event_id,SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END) income_minor,SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END) expense_minor FROM finance_entries WHERE church_id=? AND event_id IS NOT NULL GROUP BY event_id").bind(churchId).all();
+   const sums=await env.DB.prepare("SELECT event_id,SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END) income_minor,SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END) expense_minor FROM finance_entries WHERE church_id=? AND event_id IS NOT NULL AND event_id<>'' GROUP BY event_id").bind(churchId).all();
    const byEvent=new Map((sums.results||[]).map(x=>[String(x.event_id),x]));
    const enriched=items.map(event=>{const sum=byEvent.get(String(event.id))||{};const income=Number(sum.income_minor||0),expense=Number(sum.expense_minor||0),endMs=Date.parse(event.end_at||"");return {...event,income_minor:income,expense_minor:expense,balance_minor:income-expense,event_ended:Number.isFinite(endMs)&&Date.now()>=endMs};});
-   return out({items:enriched},200,h);
+   return out({items:enriched,totals},200,h);
   }catch(err){return out({error:err.message||"Could not load events from Google Sheets"},503,h)}
  }
  const rows=await env.DB.prepare("SELECT id,title,start_at,end_at FROM events WHERE church_id=? AND status IN ('PUBLISHED','DRAFT','ACTIVE','COMPLETED','ARCHIVED') ORDER BY start_at DESC LIMIT 200").bind(churchId).all();
- const sums=await env.DB.prepare("SELECT event_id,SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END) income_minor,SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END) expense_minor FROM finance_entries WHERE church_id=? AND event_id IS NOT NULL GROUP BY event_id").bind(churchId).all();
+ const sums=await env.DB.prepare("SELECT event_id,SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END) income_minor,SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END) expense_minor FROM finance_entries WHERE church_id=? AND event_id IS NOT NULL AND event_id<>'' GROUP BY event_id").bind(churchId).all();
  const byEvent=new Map((sums.results||[]).map(x=>[String(x.event_id),x]));
  const items=(rows.results||[]).map(event=>{const sum=byEvent.get(String(event.id))||{};const income=Number(sum.income_minor||0),expense=Number(sum.expense_minor||0),endMs=Date.parse(event.end_at||"");return {...event,income_minor:income,expense_minor:expense,balance_minor:income-expense,event_ended:Number.isFinite(endMs)&&Date.now()>=endMs};});
- return out({items},200,h);
+ return out({items,totals},200,h);
 }
 let mm=p.match(/^\/api\/modules\/([a-z]+)$/);
 if(mm&&moduleDefs[mm[1]]){
@@ -918,6 +941,8 @@ if(mm&&moduleDefs[mm[1]]){
   if(key==="finance"){
    const entryType=String(b.entry_type||"").toUpperCase(),eventId=clean(b.event_id,100),churchId=clean(b.church_id,64);
    if(!["INCOME","EXPENSE"].includes(entryType))return out({error:"Choose Income or Expense."},400,h);
+   const validation=financeValidation({amount_minor:b.amount_minor,category:b.category,entry_date:b.entry_date,currency:b.currency||"INR"});
+   if(validation)return out({error:validation},400,h);
    if(eventId){
     let event=null;
     try{
@@ -968,6 +993,9 @@ if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
 
  if(key==="finance"){
   const entryType=String(b.entry_type||old.entry_type||"").toUpperCase(),eventId=clean(b.event_id!==undefined?b.event_id:old.event_id,100),churchId=clean(b.church_id||old.church_id,64);
+  if(!["INCOME","EXPENSE"].includes(entryType))return out({error:"Choose Income or Expense."},400,h);
+  const validation=financeValidation({amount_minor:b.amount_minor!==undefined?b.amount_minor:old.amount_minor,category:b.category!==undefined?b.category:old.category,entry_date:b.entry_date!==undefined?b.entry_date:old.entry_date,currency:b.currency!==undefined?b.currency:old.currency});
+  if(validation)return out({error:validation},400,h);
   if(entryType==="EXPENSE"&&eventId){
    let event=null;
    try{
