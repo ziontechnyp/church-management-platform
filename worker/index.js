@@ -619,12 +619,14 @@ if(notificationReview&&req.method==="POST"){
   try{delivery=await dispatchPush(env,{recipient_scope:String(n.recipient_scope||"CHURCH").toUpperCase()==="OTHERS"?"ALL":(n.recipient_scope||"CHURCH"),church_id:n.church_id,title:n.title,message:n.message,target_screen:n.target_screen||"home",target_item_id:n.target_item_id||null});}
   catch(err){return out({error:err.message||"FCM delivery failed. This request remains pending so it can be retried after Firebase is configured."},503,h)}
   finalStatus=delivery.status;
-  await env.DB.prepare("UPDATE notification_requests SET status=?,approved_by=?,sent_count=?,failed_count=?,sent_at=?,delivery_error=? WHERE id=?").bind(finalStatus,u.id,delivery.sent,delivery.failed,new Date().toISOString(),delivery.failed?"Some devices could not receive the notification.":null,n.id).run();
+  const sentAt=new Date().toISOString();
+  delivery.sent_at=sentAt;
+  await env.DB.prepare("UPDATE notification_requests SET status=?,approved_by=?,sent_count=?,failed_count=?,sent_at=?,delivery_error=? WHERE id=?").bind(finalStatus,u.id,delivery.sent,delivery.failed,sentAt,delivery.failed?"Some devices could not receive the notification.":null,n.id).run();
  }else{
   await env.DB.prepare("UPDATE notification_requests SET status='REJECTED',approved_by=? WHERE id=?").bind(u.id,n.id).run();
  }
  await env.DB.prepare("INSERT INTO approvals(id,church_id,request_type,request_id,status,requested_by,reviewed_by,review_note,reviewed_at) VALUES(?,?, 'NOTIFICATION',?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(uid(),n.church_id,n.id,requestedStatus,n.requested_by,u.id,clean(b.review_note,500)||null).run();
- await audit(env,u,"NOTIFICATION_"+requestedStatus,"notification_request",n.id,{review_note:clean(b.review_note,500),sent_count:delivery.sent,failed_count:delivery.failed},ip);
+ await audit(env,u,"NOTIFICATION_"+requestedStatus,"notification_request",n.id,{review_note:clean(b.review_note,500),sent_count:delivery.sent,failed_count:delivery.failed,sent_at:delivery.sent_at||null},ip);
  return out({ok:true,status:finalStatus,delivery},200,h);
 }
 if(p==="/api/transfers"&&req.method==="GET"){
