@@ -416,7 +416,20 @@ if(quizSubmit&&req.method==="POST"){
  return out({ok:true,submission_id:submissionId,correct:score===maxScore,score,max_score:maxScore,correct_count:correctCount,total_questions:questions.length,feedback:"Your answers have been checked."},200,h);
 }
 if(p==="/api/setup"&&req.method==="POST"){if(!env.BOOTSTRAP_TOKEN||req.headers.get("X-Bootstrap-Token")!==env.BOOTSTRAP_TOKEN)return out({error:"Unauthorized"},401,h);let c=await env.DB.prepare("SELECT COUNT(*) n FROM users").first();if(c.n)return out({error:"Setup already completed"},409,h);let b=await req.json(),name=clean(b.name,100),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||password.length<12)return out({error:"Enter a valid name, email and password of at least 12 characters"},400,h);let id=uid();await env.DB.prepare("INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)").bind(id,name,email,await hash(password)).run();await audit(env,{id},"CREATE","user",id,{email},ip);return out({ok:true,message:"Admin created; delete BOOTSTRAP_TOKEN now"},201,h)}
-if(p==="/api/login"&&req.method==="POST"){let b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||""),u=await env.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role,u.password_hash FROM users u LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE u.email=? AND u.is_active=1 AND (a.user_id IS NULL OR a.is_active=1)").bind(email).first();if(!u||!await check(password,u.password_hash))return out({error:"Invalid email or password"},401,h);let t=enc(crypto.getRandomValues(new Uint8Array(32))),ex=new Date(Date.now()+28800000).toISOString();await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(uid(),u.id,await th(t),ex).run();return out({token:t,user:{id:u.id,name:u.name,email:u.email,role:u.role},expiresAt:ex},200,h)}
+if(p==="/api/login"&&req.method==="POST"){
+ const b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");
+ if(!/^\\S+@\\S+\\.\\S+$/.test(email)||!password)return out({error:"Enter your email and password."},400,h);
+ const emailHash=await th(email),requesterHash=ip?await th(ip):"";
+ const limits=await env.DB.prepare("SELECT COUNT(*) AS n FROM app_auth_attempts WHERE (email_hash=? OR (?<>'' AND requester_hash=?)) AND succeeded=0 AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(emailHash,requesterHash,requesterHash).first();
+ if(Number(limits?.n||0)>=8)return out({error:"Too many sign-in attempts. Please try again later."},429,h);
+ const user=await env.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role,u.password_hash FROM users u LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE u.email=? AND u.is_active=1 AND (a.user_id IS NULL OR a.is_active=1)").bind(email).first();
+ const valid=Boolean(user&&await check(password,user.password_hash));
+ await env.DB.prepare("INSERT INTO app_auth_attempts(id,email_hash,requester_hash,succeeded) VALUES(?,?,?,?)").bind(uid(),emailHash,requesterHash||null,valid?1:0).run();
+ if(!valid)return out({error:"Invalid email or password"},401,h);
+ const token=enc(crypto.getRandomValues(new Uint8Array(32))),expiresAt=new Date(Date.now()+28800000).toISOString();
+ await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(uid(),user.id,await th(token),expiresAt).run();
+ return out({token,user:{id:user.id,name:user.name,email:user.email,role:user.role},expiresAt},200,h);
+}
 let u=await auth(req,env);if(!u)return out({error:"Authentication required"},401,h);
 
 if(p==="/api/admin/bible/translations"&&req.method==="POST"){
