@@ -1,25 +1,67 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quiz builder | Zion Admin</title><link rel="stylesheet" href="css/app.css"><link rel="stylesheet" href="css/admin.css"><script src="js/config.js"></script><script src="js/admin-shell.js" defer></script>
 <style>
-.quiz-wrap{max-width:1200px;margin:28px auto;padding:0 24px}.topline{display:flex;justify-content:space-between;gap:18px;align-items:end;flex-wrap:wrap}.muted{color:#64748b}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.field input,.field select,.field textarea{width:100%;padding:11px 12px;border:1px solid #d5dedb;border-radius:10px;background:#fff;font:inherit}.qcard{border:1px solid #dce5e1;border-radius:14px;padding:16px;margin:14px 0;background:#fff}.qhead{display:flex;align-items:center;justify-content:space-between}.qgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.btnrow{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.status{min-height:24px;color:#17614f}@media(max-width:650px){.two,.qgrid{grid-template-columns:1fr}}
+.quiz-wrap{max-width:1200px;margin:28px auto;padding:0 24px}.topline{display:flex;justify-content:space-between;gap:18px;align-items:end;flex-wrap:wrap}.muted{color:#64748b}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.field input,.field select,.field textarea{width:100%;padding:11px 12px;border:1px solid #d5dedb;border-radius:10px;background:#fff;font:inherit}.qcard{border:1px solid #dce5e1;border-radius:14px;padding:16px;margin:14px 0;background:#fff}.choice-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin:8px 0}.choice-row input{width:100%;padding:10px;border:1px solid #d5dedb;border-radius:10px;font:inherit}.qhead{display:flex;align-items:center;justify-content:space-between}.qgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.btnrow{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.status{min-height:24px;color:#17614f}@media(max-width:650px){.two,.qgrid{grid-template-columns:1fr}}
 </style></head><body>
 <div class="layout"><aside class="side"><a class="brand" href="dashboard.html"><span class="brand-mark">Z</span><span class="brand-copy">Zion Admin<small>Church workspace</small></span></a><div class="nav-section">Workspace</div><a href="dashboard.html" data-nav="dashboard.html">⌂ Overview</a><a href="churches.html" data-nav="churches.html">▦ Churches</a><a href="members.html" data-nav="members.html">♙ Members</a><div class="nav-section">People & operations</div><a href="admins.html" data-nav="admins.html">♧ Admin roles</a><a href="attendance.html" data-nav="attendance.html">✓ Attendance</a><a href="modules.html" data-nav="modules.html">▤ Church content</a><a href="approvals.html" data-nav="approvals.html">◷ Requests & approvals</a><a href="quiz-builder.html" data-nav="quiz-builder.html">? Multi-question quizzes</a><a href="bible-import.html" data-nav="bible-import.html">✝ Bible translation import</a><a href="donations.html" data-nav="donations.html">₹ UPI donations</a><div class="nav-bottom"><a href="user/" target="_blank" rel="noopener">↗ Preview user app</a></div><div id="navlinks" class="nav-extra"></div>
 </aside>
-<main class="main"><header><b>Multi-question quiz builder</b><button id="out" class="secondary">Sign out</button></header><section class="content quiz-wrap"><div class="topline"><div><div class="eyebrow">LEARNING & ACTIVITIES</div><h1>Create a complete quiz</h1><p class="muted">Create up to 50 questions in one published activity. Correct answers stay private on the server.</p></div></div>
+<main class="main"><header><b>Multi-question quiz builder</b><button id="out" class="secondary">Sign out</button></header><section class="content quiz-wrap"><div class="topline"><div><div class="eyebrow">LEARNING & ACTIVITIES</div><h1>Create a complete quiz</h1><p class="muted">Create up to 50 questions in one activity. For MCQ questions, add 2–8 choices and select the correct choice from the list. Correct answers stay private on the server.</p></div></div>
 <div class="card"><div class="two"><label class="field">Load existing quiz<select id="existing"><option value="">Create a new quiz</option></select></label><div class="field" style="justify-content:end"><button id="loadExisting" type="button" class="secondary">Load selected quiz</button><button id="newQuiz" type="button" class="secondary">＋ New quiz</button></div></div><div class="two"><label class="field">Who can take this quiz?<select id="audience"><option value="CHURCH">One church</option><option value="ALL">All churches</option><option value="OTHERS">Others — people without a church</option></select></label><label class="field" id="churchField">Church<select id="church"><option value="">Loading churches…</option></select></label></div><label class="field">Quiz title<input id="title" maxlength="180" placeholder="e.g. Gospel of John — Chapter 1"></label></div><label class="field">Instructions<textarea id="description" rows="2" placeholder="Instructions for participants"></textarea></label><div class="two"><label class="field">Start date/time<input id="starts" type="datetime-local"></label><label class="field">End date/time<input id="ends" type="datetime-local"></label></div><label class="field">Visibility<select id="status"><option value="DRAFT">Draft</option><option value="PUBLISHED">Published</option></select></label></div>
 <div class="topline"><h2>Questions</h2><span id="count" class="muted">1 question</span></div><div id="questions"></div><div class="btnrow"><button id="add" class="secondary" type="button">＋ Add question</button><button id="save" class="primary" type="button">Save quiz</button></div><p id="message" class="status" role="status"></p></section></main></div>
 <script>
 const API=APP_CONFIG.API_BASE_URL,token=sessionStorage.getItem('cmp_session'),$=id=>document.getElementById(id);
 if(!token)location.href='index.html';let editingId='';let quizCache=[],me=null;
 async function api(path,options={}){const r=await fetch(API+path,{...options,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d}
-function questionCard(index){const card=document.createElement('article');card.className='qcard';card.dataset.index=index;card.innerHTML=`
-<div class="qhead"><h3>Question <span class="number">${index+1}</span></h3><button type="button" class="secondary remove">Remove</button></div>
-<label class="field">Question text<textarea class="question" rows="2" maxlength="2000" placeholder="Enter the question" required></textarea></label>
-<div class="qgrid"><label class="field">Answer format<select class="type"><option value="MCQ">Multiple choice</option><option value="TRUE_FALSE">True / False</option><option value="TEXT">Written answer</option></select></label><label class="field">Points<input class="points" type="number" min="1" max="100" value="1"></label></div>
-<label class="field optionsField">Choices (one per line)<textarea class="options" rows="3" placeholder="A. First option&#10;B. Second option&#10;C. Third option&#10;D. Fourth option"></textarea></label>
-<div class="qgrid"><label class="field">Exact correct answer<input class="answer" placeholder="Must match one choice for multiple choice" required></label><label class="field">Explanation after submission<input class="explanation" maxlength="1000" placeholder="Optional explanation"></label></div>`;
-card.querySelector('.type').addEventListener('change',()=>{const t=card.querySelector('.type').value;const op=card.querySelector('.optionsField');op.hidden=t==='TEXT';if(t==='TRUE_FALSE')card.querySelector('.options').value='True\nFalse';});
-card.querySelector('.remove').addEventListener('click',()=>{if(document.querySelectorAll('.qcard').length<=1)return;$('questions').removeChild(card);renumber()});return card}
+function addChoice(card,value=''){
+ const list=card.querySelector('.optionsList');
+ const row=document.createElement('div');row.className='choice-row';
+ const input=document.createElement('input');input.className='optionInput';input.maxLength=200;input.placeholder='Answer choice';input.value=value;input.required=true;
+ const remove=document.createElement('button');remove.type='button';remove.className='secondary removeChoice';remove.textContent='Remove';
+ input.addEventListener('input',()=>refreshCorrectOptions(card));
+ remove.addEventListener('click',()=>{
+  if(list.children.length<=2)return;
+  const oldIndex=Number(card.querySelector('.correctOption').value||0);
+  row.remove();refreshCorrectOptions(card,Math.max(0,oldIndex-1));
+ });
+ row.append(input,remove);list.append(row);refreshCorrectOptions(card);
+}
+function refreshCorrectOptions(card,preferredIndex){
+ const select=card.querySelector('.correctOption');
+ if(!select)return;
+ const options=[...card.querySelectorAll('.optionInput')].map(x=>x.value.trim()).filter(Boolean);
+ const current=preferredIndex===undefined?Number(select.value||0):preferredIndex;
+ select.replaceChildren(new Option('Choose the correct choice',''));
+ options.forEach((label,index)=>select.append(new Option(label,index)));
+ if(options.length&&current>=0&&current<options.length)select.value=String(current);
+}
+function questionCard(index){
+ const card=document.createElement('article');card.className='qcard';card.dataset.index=index;
+ card.innerHTML='<div class="qhead"><h3>Question <span class="number"></span></h3><button type="button" class="secondary remove">Remove question</button></div>'+
+ '<label class="field">Question text<textarea class="question" rows="2" maxlength="2000" placeholder="Type the question here" required></textarea></label>'+
+ '<div class="qgrid"><label class="field">Answer format<select class="type"><option value="MCQ">Multiple choice (MCQ)</option><option value="TRUE_FALSE">True / False</option><option value="TEXT">Written answer</option></select></label><label class="field">Points<input class="points" type="number" min="1" max="100" value="1" required></label></div>'+
+ '<div class="optionsField"><div class="qhead"><b>Answer choices</b><button type="button" class="secondary addOption">＋ Add choice</button></div><div class="optionsList"></div><small class="muted">Add 2–8 choices. Each choice appears as a selectable MCQ answer in the app.</small></div>'+
+ '<label class="field correctOptionField">Which choice is correct?<select class="correctOption" required><option value="">Choose the correct choice</option></select></label>'+
+ '<label class="field correctTextField" hidden>Expected answer<input class="correctText" maxlength="500" placeholder="Accepted written answer"></label>'+
+ '<label class="field">Explanation shown after submission<input class="explanation" maxlength="1000" placeholder="Optional explanation to teach the answer"></label>';
+ card.querySelector('.number').textContent=String(index+1);
+ card.querySelector('.addOption').addEventListener('click',()=>{
+  if(card.querySelectorAll('.optionInput').length>=8){$('message').textContent='Each multiple-choice question can have up to 8 choices.';return;}
+  addChoice(card,'');
+ });
+ card.querySelector('.type').addEventListener('change',()=>{
+  const type=card.querySelector('.type').value,list=card.querySelector('.optionsList');
+  card.querySelector('.optionsField').hidden=type==='TEXT';
+  card.querySelector('.correctOptionField').hidden=type==='TEXT';
+  card.querySelector('.correctTextField').hidden=type!=='TEXT';
+  list.replaceChildren();
+  if(type==='TRUE_FALSE'){addChoice(card,'True');addChoice(card,'False');}
+  else if(type==='MCQ'){['','','',''].forEach(v=>addChoice(card,v));}
+  refreshCorrectOptions(card);
+ });
+ card.querySelector('.remove').addEventListener('click',()=>{if(document.querySelectorAll('.qcard').length<=1)return;card.remove();renumber()});
+ card.querySelector('.type').dispatchEvent(new Event('change'));
+ return card;
+}
 function renumber(){[...document.querySelectorAll('.qcard')].forEach((c,i)=>{c.dataset.index=i;c.querySelector('.number').textContent=i+1});$('count').textContent=document.querySelectorAll('.qcard').length+' questions'}
 $('add').onclick=()=>{if(document.querySelectorAll('.qcard').length>=50)return $('message').textContent='Maximum 50 questions per quiz.';$('questions').append(questionCard(document.querySelectorAll('.qcard').length));renumber()};
 async function loadExisting(){const scope=$('audience').value,churchId=scope==='OTHERS'?'__zion_independent__':scope==='ALL'?'*':$('church').value;if(!churchId)return;try{const d=await api('/api/modules/quizzes?church_id='+encodeURIComponent(churchId));quizCache=d.items||[];$('existing').replaceChildren(new Option('Create a new quiz',''),...quizCache.filter(q=>String(q.audience_scope||'CHURCH')==='ALL'||String(q.audience_scope||'CHURCH')===scope).map(q=>new Option(q.title+' · '+(q.questions||[]).length+' questions',q.id)))}catch(e){$('message').textContent=e.message}}
@@ -27,9 +69,59 @@ function toLocal(value){if(!value)return '';const d=new Date(value);if(Number.is
 $('church').addEventListener('change',loadExisting);
 (async()=>{try{const [d,m]=await Promise.all([api('/api/churches'),api('/api/me')]);me=m.user;$('church').replaceChildren(...(d.churches||[]).map(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;return o}));if(me.role!=='MAIN_ADMIN'){for(const o of [...$('audience').options])if(o.value!=='CHURCH')o.remove();$('audience').disabled=true;}$('audience').addEventListener('change',syncAudience);$('church').addEventListener('change',loadExisting);syncAudience();$('questions').append(questionCard(0));await loadExisting()}catch(e){$('message').textContent=e.message}})();
 function syncAudience(){const global=$('audience').value!=='CHURCH';$('churchField').hidden=global;$('church').disabled=global;$('church').required=!global;}
-$('loadExisting').onclick=()=>{const quiz=quizCache.find(q=>q.id===$('existing').value);if(!quiz)return resetQuiz();editingId=quiz.id;$('audience').value=quiz.audience_scope||'CHURCH';syncAudience();if(quiz.church_id&&quiz.church_id!=='__zion_independent__')$('church').value=quiz.church_id;$('title').value=quiz.title||'';$('description').value=quiz.description||'';$('starts').value=toLocal(quiz.starts_at);$('ends').value=toLocal(quiz.ends_at);$('status').value=quiz.status||'DRAFT';$('questions').replaceChildren();(quiz.questions||[]).forEach((q,i)=>{const card=questionCard(i);card.querySelector('.question').value=q.question_text||'';card.querySelector('.type').value=q.question_type||'MCQ';card.querySelector('.type').dispatchEvent(new Event('change'));card.querySelector('.options').value=(q.answer_options||[]).join('\n');card.querySelector('.answer').value=q.correct_answer||'';card.querySelector('.points').value=q.points||1;card.querySelector('.explanation').value=q.explanation||'';$('questions').append(card)});if(!$('questions').children.length)$('questions').append(questionCard(0));renumber();$('message').textContent='Editing '+quiz.title+'.'};
+$('loadExisting').onclick=()=>{
+ const quiz=quizCache.find(q=>q.id===$('existing').value);if(!quiz)return resetQuiz();
+ editingId=quiz.id;$('audience').value=quiz.audience_scope||'CHURCH';syncAudience();
+ if(quiz.church_id&&quiz.church_id!=='__zion_independent__')$('church').value=quiz.church_id;
+ $('title').value=quiz.title||'';$('description').value=quiz.description||'';$('starts').value=toLocal(quiz.starts_at);$('ends').value=toLocal(quiz.ends_at);$('status').value=quiz.status||'DRAFT';$('questions').replaceChildren();
+ (quiz.questions||[]).forEach((q,i)=>{
+  const card=questionCard(i);card.querySelector('.question').value=q.question_text||'';
+  const type=q.question_type||'MCQ';card.querySelector('.type').value=type;
+  const list=card.querySelector('.optionsList');list.replaceChildren();
+  const oldOptions=q.answer_options||[];
+  if(type==='TRUE_FALSE'){(oldOptions.length?oldOptions:['True','False']).forEach(v=>addChoice(card,v));}
+  else if(type==='MCQ'){oldOptions.forEach(v=>addChoice(card,v));while(list.children.length<2)addChoice(card,'');}
+  card.querySelector('.optionsField').hidden=type==='TEXT';
+  card.querySelector('.correctOptionField').hidden=type==='TEXT';
+  card.querySelector('.correctTextField').hidden=type!=='TEXT';
+  if(type==='TEXT')card.querySelector('.correctText').value=q.correct_answer||'';
+  else{
+   const correctIndex=oldOptions.findIndex(v=>String(v).toLowerCase()===String(q.correct_answer||'').toLowerCase());
+   refreshCorrectOptions(card,Math.max(0,correctIndex));
+  }
+  card.querySelector('.points').value=q.points||1;card.querySelector('.explanation').value=q.explanation||'';
+  $('questions').append(card);
+ });
+ if(!$('questions').children.length)$('questions').append(questionCard(0));
+ renumber();$('message').textContent='Editing '+quiz.title+'.';
+}
 function resetQuiz(){editingId='';$('existing').value='';$('title').value='';$('description').value='';$('starts').value='';$('ends').value='';$('status').value='DRAFT';$('questions').replaceChildren(questionCard(0));renumber();$('message').textContent='Ready to create a new quiz.'}
 $('newQuiz').onclick=resetQuiz;
-$('save').onclick=async()=>{try{const questions=[...document.querySelectorAll('.qcard')].map(c=>({question_text:c.querySelector('.question').value.trim(),question_type:c.querySelector('.type').value,points:Number(c.querySelector('.points').value)||1,answer_options:c.querySelector('.type').value==='TEXT'?[]:c.querySelector('.options').value.split('\n').map(x=>x.trim()).filter(Boolean),correct_answer:c.querySelector('.answer').value.trim(),explanation:c.querySelector('.explanation').value.trim()}));if(!questions.every(q=>q.question_text&&q.correct_answer))throw new Error('Complete each question and its correct answer.');$('save').disabled=true;const scope=$('audience').value;const payload={audience_scope:scope,...(scope==='CHURCH'?{church_id:$('church').value}:{}),title:$('title').value.trim(),description:$('description').value.trim(),starts_at:$('starts').value?new Date($('starts').value).toISOString():null,ends_at:$('ends').value?new Date($('ends').value).toISOString():null,status:$('status').value,questions};const result=editingId?await api('/api/modules/quizzes/'+encodeURIComponent(editingId),{method:'PATCH',body:JSON.stringify(payload)}):await api('/api/modules/quizzes',{method:'POST',body:JSON.stringify(payload)});$('message').textContent=(editingId?'Updated':'Saved')+' quiz with '+result.question_count+' questions.';resetQuiz();await loadExisting()}catch(e){$('message').textContent=e.message}finally{$('save').disabled=false}};
+$('save').onclick=async()=>{
+ try{
+  const cards=[...document.querySelectorAll('.qcard')];
+  const questions=cards.map(card=>{
+   const type=card.querySelector('.type').value;
+   const options=[...card.querySelectorAll('.optionInput')].map(x=>x.value.trim()).filter(Boolean);
+   const correct=type==='TEXT'?card.querySelector('.correctText').value.trim():options[Number(card.querySelector('.correctOption').value)]||'';
+   return {question_text:card.querySelector('.question').value.trim(),question_type:type,points:Number(card.querySelector('.points').value)||1,answer_options:type==='TEXT'?[]:options,correct_answer:correct,explanation:card.querySelector('.explanation').value.trim()};
+  });
+  if(!$('title').value.trim())throw new Error('Enter a quiz title.');
+  if(!questions.every(q=>q.question_text&&q.correct_answer))throw new Error('Complete every question and choose its correct answer.');
+  questions.forEach((q,index)=>{
+   if(q.question_type==='MCQ'&&(q.answer_options.length<2||q.answer_options.length>8))throw new Error('Question '+(index+1)+' needs 2–8 answer choices.');
+   if(q.question_type==='TRUE_FALSE'&&(q.answer_options.length!==2||!['True','False'].every(x=>q.answer_options.some(v=>v.toLowerCase()===x.toLowerCase()))))throw new Error('Question '+(index+1)+' must include True and False choices.');
+   if(q.question_type==='MCQ'&&!q.answer_options.some(x=>x.toLowerCase()===q.correct_answer.toLowerCase()))throw new Error('Choose a correct answer from the options in question '+(index+1)+'.');
+  });
+  $('save').disabled=true;$('save').textContent='Saving quiz…';
+  const scope=$('audience').value;
+  if(scope==='CHURCH'&&!$('church').value)throw new Error('Choose a church for this quiz.');
+  const payload={audience_scope:scope,...(scope==='CHURCH'?{church_id:$('church').value}:{}),title:$('title').value.trim(),description:$('description').value.trim(),starts_at:$('starts').value?new Date($('starts').value).toISOString():null,ends_at:$('ends').value?new Date($('ends').value).toISOString():null,status:$('status').value,questions};
+  const result=editingId?await api('/api/modules/quizzes/'+encodeURIComponent(editingId),{method:'PATCH',body:JSON.stringify(payload)}):await api('/api/modules/quizzes',{method:'POST',body:JSON.stringify(payload)});
+  $('message').textContent=(editingId?'Updated':'Saved')+' quiz with '+result.question_count+' questions.';
+  resetQuiz();await loadExisting();
+ }catch(e){$('message').textContent=e.message;}
+ finally{$('save').disabled=false;$('save').textContent='Save quiz';}
+}
 $('out').onclick=()=>{sessionStorage.removeItem('cmp_session');location.href='index.html'};
 </script></body></html>
