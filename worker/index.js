@@ -670,7 +670,7 @@ donations:{table:"donation_settings",fields:["church_id","upi_vpa","payee_name",
  media:{table:"media_library",fields:["church_id","audience_scope","title","media_type","description","author","language","cover_image_url","media_url","external_url","duration_seconds","status"]},
  prayer_requests:{table:"prayer_requests",fields:["church_id","display_name","request_text","requester_email","requester_phone","requester_city","category","urgency","preferred_contact","is_private","status","review_note"]},
 finance:{table:"finance_entries",fields:["church_id","entry_type","category","amount_minor","currency","entry_date","description","event_id"]},
-notifications:{table:"notification_requests",fields:["church_id","title","message","recipient_scope","target_screen","target_item_id","target_item_title","status","sent_count","failed_count","sent_at"]},
+notifications:{table:"notification_requests",fields:["church_id","title","message","recipient_scope","target_screen","target_item_id","target_item_title","status","sent_count","failed_count"]},
 approvals:{table:"approvals",fields:["church_id","request_type","request_id","review_note"]},
 transfers:{table:"member_transfers",fields:["member_id","from_church_id","to_church_id","reason"]},
 assignments:{table:"admin_assignments",fields:["user_id","church_id","module_key","can_view","can_create","can_edit","can_delete"]}
