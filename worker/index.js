@@ -749,6 +749,7 @@ if(mm&&moduleDefs[mm[1]]){
   }else if(key==="finance"&&u.role==="MAIN_ADMIN"&&requested&&requested!=="*")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id WHERE f.church_id=? ORDER BY f.created_at DESC LIMIT 200").bind(requested).all();
   else if(key==="finance"&&u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id ORDER BY f.created_at DESC LIMIT 200").all();
   else if(key==="finance")rows=await env.DB.prepare("SELECT f.*,e.title AS event_title FROM finance_entries f LEFT JOIN events e ON e.id=f.event_id WHERE f.church_id=? ORDER BY f.created_at DESC LIMIT 200").bind(scopedChurch).all();
+  else if(key==="notifications"&&u.role==="MAIN_ADMIN"&&requested&&requested!=="*")rows=await env.DB.prepare("SELECT * FROM notification_requests WHERE church_id=? OR recipient_scope='ALL' ORDER BY created_at DESC LIMIT 200").bind(requested).all();
   else if(u.role==="MAIN_ADMIN"&&requested&&requested!=="*"&&audienceModules.has(key))rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? OR audience_scope='ALL' ORDER BY created_at DESC LIMIT 200").bind(requested).all();
   else if(u.role==="MAIN_ADMIN"&&requested&&requested!=="*")rows=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE church_id=? ORDER BY created_at DESC LIMIT 200").bind(requested).all();
   else if(u.role==="MAIN_ADMIN")rows=await env.DB.prepare("SELECT * FROM "+def.table+" ORDER BY created_at DESC LIMIT 200").all();
@@ -881,6 +882,21 @@ if(moduleRecordRoute&&req.method==="PATCH"&&moduleDefs[moduleRecordRoute[1]]){
  let old;if(sheetsModuleTables[key]&&sheetsEnabled(env)){try{old=(await sheetsCall(env,"get",{table:sheetsModuleTables[key],id:moduleRecordRoute[2]})).item}catch(err){return out({error:err.message||"Google Sheets storage unavailable"},503,h)}}else if(key==="quotes")return out({error:"Quotes storage is not configured yet"},503,h);else old=await env.DB.prepare("SELECT * FROM "+def.table+" WHERE id=?").bind(moduleRecordRoute[2]).first();if(!old)return out({error:"Record not found"},404,h);
  if(u.role!=="MAIN_ADMIN"){let permission=await env.DB.prepare("SELECT can_edit FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,old.church_id,key).first();if(!permission?.can_edit)return out({error:"You cannot edit this module record"},403,h)}
  let b=await req.json(),keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k));
+
+ if(key==="finance"){
+  const entryType=String(b.entry_type||old.entry_type||"").toUpperCase(),eventId=clean(b.event_id!==undefined?b.event_id:old.event_id,100),churchId=clean(b.church_id||old.church_id,64);
+  if(entryType==="EXPENSE"&&eventId){
+   let event=null;
+   try{
+    if(sheetsEnabled(env)){const record=await sheetsCall(env,"get",{table:"Events",id:eventId});event=record.item||null;}
+    else event=await env.DB.prepare("SELECT id,church_id,title,end_at FROM events WHERE id=?").bind(eventId).first();
+   }catch(err){return out({error:err.message||"The linked event could not be checked."},503,h)}
+   if(!event||String(event.church_id)!==churchId)return out({error:"Choose an event belonging to this church."},400,h);
+   const eventEnd=Date.parse(event.end_at||"");
+   if(!Number.isFinite(eventEnd))return out({error:"Set the event end date and time before saving its expenses."},400,h);
+   if(Date.now()<eventEnd)return out({error:"Event expenses can be changed only after the event has ended."},409,h);
+  }
+ }
 
  if(key==="quizzes"&&Array.isArray(b.questions)){
   const title=clean(b.title,180),questions=Array.isArray(b.questions)?b.questions:[],audienceScope=String(b.audience_scope||old.audience_scope||"CHURCH").toUpperCase();
