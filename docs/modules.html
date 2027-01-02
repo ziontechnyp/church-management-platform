@@ -392,19 +392,73 @@ function addField(field){
  if(field.help){const help=document.createElement('small');help.className='field-help';help.textContent=field.help;label.append(help);}
  return label;
 }
+let financeEvents=[];
+function financeMoney(value){
+ return '₹'+(Number(value||0)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+}
+function renderFinanceSummary(items){
+ const box=$('financeSummary');if(!box)return;
+ box.replaceChildren();box.hidden=current!=='finance';
+ if(current!=='finance')return;
+ if(!items.length){
+  const note=document.createElement('p');note.className='muted';
+  note.textContent='Choose one church to see each meeting’s received amount, expenses and remaining balance.';
+  box.append(note);return;
+ }
+ for(const event of items){
+  const card=document.createElement('div');card.className='finance-summary-card';
+  const heading=document.createElement('h4');heading.textContent=event.title||'Untitled event';card.append(heading);
+  const values=document.createElement('div');values.className='finance-summary-values';
+  for(const [label,value] of [['Received',event.income_minor],['Spent',event.expense_minor],['Remaining',event.balance_minor]]){
+   const cell=document.createElement('div'),caption=document.createElement('span'),amount=document.createElement('b');
+   caption.textContent=label;amount.textContent=financeMoney(value);cell.append(caption,amount);values.append(cell);
+  }
+  card.append(values);
+  const state=document.createElement('p');state.className='finance-summary-status';
+  state.textContent=event.event_ended?'Event ended — expense entries are enabled.':event.end_at?'Expenses unlock after '+new Date(event.end_at).toLocaleString():'Set the event end date and time before entering expenses.';
+  card.append(state);box.append(card);
+ }
+}
+function updateFinanceGate(){
+ if(current!=='finance')return;
+ const entryType=$('entry').elements.entry_type?.value||'INCOME';
+ const eventId=$('entry').elements.event_id?.value||'';
+ const event=financeEvents.find(x=>String(x.id)===String(eventId));
+ const note=$('financeGateNote');
+ let blocked=false,message='';
+ if(entryType==='EXPENSE'&&eventId){
+  if(!event||!event.end_at){blocked=true;message='Expenses for this event are locked. Add the event end date and time first.';}
+  else if(!event.event_ended){blocked=true;message='Record the money received now. Event expenses unlock after '+new Date(event.end_at).toLocaleString()+'.';}
+ }
+ if(note){note.hidden=!message;note.textContent=message;}
+ if($('save')){
+  $('save').disabled=blocked;
+  $('save').textContent=blocked?'Expenses unlock after event end':(editingRecord?'Save changes':'Save record');
+ }
+}
 async function loadFinanceEvents(){
  const select=$('entry').elements.event_id;if(!select)return;
  const selectedChurch=$('entry').elements.church_id?.value||activeChurchId();
  const keep=select.value;select.replaceChildren();
  const general=document.createElement('option');general.value='';general.textContent='General church record — not linked to an event';select.append(general);
  if(!selectedChurch||selectedChurch==='*'){
+  financeEvents=[];renderFinanceSummary(financeEvents);
   select.disabled=true;select.title='Choose one specific church to link this transaction to an event.';
-  const note=document.createElement('option');note.value='';note.textContent='Choose one church first to see its events';select.append(note);return;
+  const note=document.createElement('option');note.value='';note.textContent='Choose one church first to see its events';select.append(note);
+  updateFinanceGate();return;
  }
  select.disabled=false;select.title='';
  const d=await api('/api/finance/events?church_id='+encodeURIComponent(selectedChurch));
- for(const event of d.items||[]){const o=document.createElement('option');o.value=event.id;o.textContent=(event.title||'Untitled event')+(event.start_at?' — '+new Date(event.start_at).toLocaleDateString():'');select.append(o);}
+ financeEvents=d.items||[];
+ for(const event of financeEvents){
+  const option=document.createElement('option');option.value=event.id;
+  const start=event.start_at?' · starts '+new Date(event.start_at).toLocaleDateString():'';
+  const end=event.end_at?' · ends '+new Date(event.end_at).toLocaleString():' · end time not set';
+  const balance=' · remaining '+financeMoney(event.balance_minor);
+  option.textContent=(event.title||'Untitled event')+start+end+balance;select.append(option);
+ }
  if(keep)select.value=keep;
+ renderFinanceSummary(financeEvents);updateFinanceGate();
 }
 async function loadNotificationTargets(){
  if(current!=='notifications')return;
@@ -426,12 +480,13 @@ async function loadNotificationTargets(){
 async function saveNotificationRecord(data){
  const button=$('save'),audience=data.recipient_scope||'CHURCH';
  if(audience==='CHURCH'&&!data.church_id){formMessage('Choose one church before sending.','error');return;}
- if(audience!=='CHURCH'&&me.role!=='MAIN_ADMIN'){formMessage('Only Main Admin can send to All churches or Others.','error');return;}
- if(audience!=='CHURCH')delete data.church_id;
+ if(audience==='ALL'&&me.role!=='MAIN_ADMIN'){formMessage('Only Main Admin can send to All users.','error');return;}
+ if(audience==='ALL')delete data.church_id;
  button.disabled=true;button.textContent='Sending…';
  try{
   const result=await api('/api/notifications/send',{method:'POST',body:JSON.stringify(data)});
-  const detail=result.status==='PENDING'?'Request sent to Main Admin for approval.':result.status==='NO_SUBSCRIBERS'?'No devices have enabled notifications for this selected church yet.':result.status==='SENT'?'Sent to '+result.sent+' device(s).'+(result.failed?' '+result.failed+' device(s) could not be reached.':''):'Delivery status: '+result.status+'.';
+  const sentTime=result.sent_at?' Sent at '+new Date(result.sent_at).toLocaleString()+'.':'';
+  const detail=result.status==='PENDING'?'Request sent to Main Admin for approval.':result.status==='NO_SUBSCRIBERS'?'No devices have registered for this audience yet.':result.status==='SENT'?'Sent to '+result.sent+' device(s).'+(result.failed?' '+result.failed+' device(s) could not be reached.':'')+sentTime:'Delivery status: '+result.status+'.'+sentTime;
   formMessage(detail,'success');editingRecord=null;renderForm();await loadRows();message(detail,'success');
  }catch(e){formMessage(e.message,'error');}
  finally{button.disabled=false;button.textContent='Send notification';}
@@ -453,7 +508,7 @@ function renderForm(){
   $('entry').append(scopeField);
  }
  if(notificationAudience){
-  const scopeField=addField({key:'recipient_scope',label:'Who should receive it?',type:'select',options:[['CHURCH','One church'],['ALL','All churches'],['OTHERS','Others (people without a church)']],help:'All churches and Others are sent by Main Admin only.'});
+  const scopeField=addField({key:'recipient_scope',label:'Who should receive it?',type:'select',options:[['CHURCH','One church'],['ALL','All users — church and non-church users']],help:'All users sends one notification to every registered church and independent-user device.'});
   if(me.role!=='MAIN_ADMIN'){scopeField.querySelector('select').replaceChildren(new Option('One church','CHURCH'));scopeField.querySelector('select').disabled=true;}
   $('entry').append(scopeField);
  }
@@ -473,7 +528,11 @@ function renderForm(){
  syncAudience();
  if(current==='quizzes'){$('entry').elements.activity_type.addEventListener('change',updateQuizFields);updateQuizFields();}
  if(current==='notifications'){$('entry').elements.target_screen.addEventListener('change',loadNotificationTargets);$('entry').elements.church_id.addEventListener('change',()=>{loadNotificationTargets();$('save').hidden=!canCreateCurrent();});loadNotificationTargets();}
- if(current==='finance')loadFinanceEvents().catch(e=>formMessage('Could not load events: '+e.message,'error'));
+ if(current==='finance'){
+  $('entry').elements.entry_type?.addEventListener('change',updateFinanceGate);
+  $('entry').elements.event_id?.addEventListener('change',updateFinanceGate);
+  loadFinanceEvents().catch(e=>formMessage('Could not load events: '+e.message,'error'));
+ }
  $('formHeading').textContent=editingRecord?'Edit '+def.label:(current==='notifications'?'Send a push notification':'Add a record');
  $('formHelp').textContent=editingRecord?'Update the details and save your changes.':def.help;
  $('formMode').textContent=editingRecord?'EDIT':'NEW';
@@ -481,7 +540,7 @@ function renderForm(){
  $('save').hidden=!canSave;
  $('save').textContent=editingRecord?'Save changes':(current==='notifications'?'Send notification':'Save record');
  $('cancelEdit').hidden=!editingRecord;
- $('scopeNote').textContent=current==='notifications'?'Choose one church, all churches or Others (people without a church). Only registered devices in that audience receive it. Main Admin sends immediately; Small Admin requests need approval.':(activeChurchId()==='*'?'All churches are selected. Choose a church in the form when this record belongs to one church.':'New records will be saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'the selected church')+'.');
+ $('scopeNote').textContent=current==='notifications'?'Choose one church or All users. All users includes registered church and non-church devices. Main Admin sends immediately; Small Admin church requests need approval.':(activeChurchId()==='*'?'All churches are selected. Choose a church in the form when this record belongs to one church.':'New records will be saved under '+(churches.find(c=>c.id===activeChurchId())?.name||'the selected church')+'.');
  formMessage('');
  if(editingRecord){
   for(const field of def.fields){
@@ -509,13 +568,13 @@ function backToSections(){
 function resetEdit(){editingRecord=null;renderForm();}
 function humanValue(key,value,row){
  if(value===null||value===undefined||value==='')return '—';
- if(key==='church_id')return row?.recipient_scope==='ALL'?'All churches':(churches.find(c=>c.id===value)?.name||'—');
+ if(key==='church_id')return row?.recipient_scope==='ALL'?'All users':value==='__zion_independent__'?'Others — no church':(churches.find(c=>c.id===value)?.name||'—');
  if(key==='amount_minor')return '₹'+(Number(value)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
  if(key==='entry_type')return value==='INCOME'?'Income':'Expense';
  if(key==='is_active')return String(value)==='1'||value===true?'Active':'Inactive';
  if(key==='status')return String(value).replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
  if(key==='target_screen')return ({home:'Church home',events:'Events',songs:'Songs',quotes:'Encouragement'})[value]||String(value);
- if(['start_at','end_at','starts_at','ends_at'].includes(key)){
+ if(['start_at','end_at','starts_at','ends_at','sent_at','created_at','reviewed_at'].includes(key)){
   const d=new Date(value);return isNaN(d)?String(value):d.toLocaleString();
  }
  if(key==='verse_date'||key==='entry_date')return String(value).slice(0,10);
