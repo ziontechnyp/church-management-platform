@@ -60,8 +60,7 @@ async function sendOneFcm(env,token,title,body,link,access,platform="web"){
 async function dispatchPush(env,notification){
  const scope=String(notification.recipient_scope||"CHURCH").toUpperCase();
  let query,bind=[];
- if(scope==="ALL")query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1";
- else if(scope==="OTHERS")query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1 AND audience_scope='OTHERS'";
+ if(scope==="ALL"||scope==="OTHERS")query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1";
  else {query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1 AND audience_scope='CHURCH' AND church_id=?";bind=[notification.church_id]}
  const rows=await (bind.length?env.DB.prepare(query).bind(...bind).all():env.DB.prepare(query).all());
  const devices=rows.results||[];
@@ -289,8 +288,14 @@ if(p==="/api/public/content"&&req.method==="GET"){
  return out({items:safe,total:safe.length,type,audience},200,h);
 }
 if(p==="/api/public/prayer-requests"&&req.method==="POST"){
- const b=await req.json(),requestedChurch=clean(b.church_id,64),requestText=clean(b.request_text,1500),displayName=clean(b.display_name,80),scope=requestedChurch?"CHURCH":"OTHERS";
+ const b=await req.json(),requestedChurch=clean(b.church_id,64),requestText=clean(b.request_text,1500),displayName=clean(b.display_name,80),requesterEmail=clean(b.requester_email||b.email,190).toLowerCase(),requesterPhone=clean(b.requester_phone||b.phone,40),requesterCity=clean(b.requester_city||b.city,100),category=String(clean(b.category,32)||"OTHER").toUpperCase(),urgency=String(clean(b.urgency,16)||"NORMAL").toUpperCase(),preferredContact=String(clean(b.preferred_contact,16)||"NONE").toUpperCase(),scope=requestedChurch?"CHURCH":"OTHERS";
  if(requestText.length<10)return out({error:"Enter a prayer request of at least 10 characters."},400,h);
+ if(requesterEmail&&!/^\S+@\S+\.\S+$/.test(requesterEmail))return out({error:"Enter a valid email address or leave it blank."},400,h);
+ if(!["HEALTH","FAMILY","WORK_STUDY","FINANCIAL","SPIRITUAL","THANKSGIVING","OTHER"].includes(category))return out({error:"Choose a valid prayer request category."},400,h);
+ if(!["NORMAL","URGENT"].includes(urgency))return out({error:"Choose Normal or Urgent priority."},400,h);
+ if(!["NONE","EMAIL","PHONE","WHATSAPP"].includes(preferredContact))return out({error:"Choose a valid contact preference."},400,h);
+ if(preferredContact==="EMAIL"&&!requesterEmail)return out({error:"Enter your email to request an email response."},400,h);
+ if(["PHONE","WHATSAPP"].includes(preferredContact)&&!requesterPhone)return out({error:"Enter your phone number for the selected contact preference."},400,h);
  let churchId=SYSTEM_CHURCH_ID;
  if(requestedChurch){const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(requestedChurch).first();if(!church)return out({error:"The selected church is not active."},404,h);churchId=requestedChurch;}
  const requesterHash=ip?await th(ip):null;
@@ -299,8 +304,9 @@ if(p==="/api/public/prayer-requests"&&req.method==="POST"){
   if(Number(recent?.n||0)>=3)return out({error:"For safety, this device can submit up to three prayer requests per hour. Please try again later."},429,h);
  }
  const id=uid(),isPrivate=b.is_private===false?0:1;
- await env.DB.prepare("INSERT INTO prayer_requests(id,church_id,display_name,request_text,is_private,status,requester_hash,audience_scope) VALUES(?,?,?,?,?,'PENDING',?,?)").bind(id,churchId,displayName||null,requestText,isPrivate,requesterHash,scope).run();
- return out({ok:true,id,status:"PENDING",audience_scope:scope,message:"Your prayer request was sent privately to the church team."},201,h);
+ await env.DB.prepare("INSERT INTO prayer_requests(id,church_id,display_name,request_text,is_private,status,requester_hash,audience_scope,requester_email,requester_phone,requester_city,category,urgency,preferred_contact) VALUES(?,?,?,?,?,'PENDING',?,?,?,?,?,?,?,?)")
+  .bind(id,churchId,displayName||null,requestText,isPrivate,requesterHash,scope,requesterEmail||null,requesterPhone||null,requesterCity||null,category,urgency,preferredContact).run();
+ return out({ok:true,id,status:"PENDING",audience_scope:scope,message:requestedChurch?"Your prayer request was sent to the selected church prayer team.":"Your prayer request was received by the Zion prayer team."},201,h);
 }
 
 const quizSubmit=p.match(/^\/api\/public\/quizzes\/([0-9a-f-]+)\/submit$/i);
@@ -563,11 +569,11 @@ if(adminPermRoute&&req.method==="PUT"){
 }
 
 if(p==="/api/notifications/send"&&req.method==="POST"){
- const b=await req.json(),requestedChurch=clean(b.church_id,64),scope=String(b.recipient_scope|| (requestedChurch==="*"?"ALL":requestedChurch?"CHURCH":"OTHERS")).toUpperCase(),title=clean(b.title,120),message=clean(b.message,1000),screen=clean(b.target_screen,20).toLowerCase(),itemId=clean(b.target_item_id,100);
- if(!["CHURCH","ALL","OTHERS"].includes(scope)||!title||!message)return out({error:"Choose an audience and enter a notification title and message."},400,h);
+ const b=await req.json(),requestedChurch=clean(b.church_id,64),rawScope=String(b.recipient_scope|| (requestedChurch==="*"?"ALL":requestedChurch?"CHURCH":"ALL")).toUpperCase(),scope=rawScope==="OTHERS"?"ALL":rawScope,title=clean(b.title,120),message=clean(b.message,1000),screen=clean(b.target_screen,20).toLowerCase(),itemId=clean(b.target_item_id,100);
+ if(!["CHURCH","ALL"].includes(scope)||!title||!message)return out({error:"Choose One church or All users, then enter a notification title and message."},400,h);
  if(!["home","events","songs","quotes"].includes(screen))return out({error:"Choose a valid destination screen."},400,h);
- if(scope==="ALL"||scope==="OTHERS"){
-  if(u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can send notifications to All churches or Others."},403,h);
+ if(scope==="ALL"){
+  if(u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can send notifications to All users (church and non-church users)."},403,h);
   if(itemId)return out({error:"Specific published items can only be linked to one church notification."},400,h);
  }else{
   if(!requestedChurch||requestedChurch==="*")return out({error:"Choose one church for this notification."},400,h);
@@ -578,7 +584,7 @@ if(p==="/api/notifications/send"&&req.method==="POST"){
    if(!permission?.can_create)return out({error:"You do not have permission to create notification requests for this church."},403,h);
   }
  }
- const storedChurch=scope==="CHURCH"?requestedChurch:scope==="OTHERS"?SYSTEM_CHURCH_ID:null;
+ const storedChurch=scope==="CHURCH"?requestedChurch:null;
  let targetTitle=null;if(itemId){try{targetTitle=(await resolveNotificationItem(env,requestedChurch,screen,itemId)).title}catch(err){return out({error:err.message||"The selected destination is unavailable."},400,h)}}
  const id=uid(),record={id,church_id:storedChurch,title,message,recipient_scope:scope,target_screen:screen,target_item_id:itemId||null,target_item_title:targetTitle};
  if(u.role!=="MAIN_ADMIN"){
@@ -590,10 +596,10 @@ if(p==="/api/notifications/send"&&req.method==="POST"){
   await env.DB.prepare("INSERT INTO notification_requests(id,church_id,title,message,audience,status,requested_by,approved_by,recipient_scope,target_screen,target_item_id,target_item_title) VALUES(?,?,?,?,?,'SENDING',?,?, ?,?,?,?)").bind(id,storedChurch,title,message,scope==="ALL"?"ALL":"CHURCH",u.id,u.id,scope,screen,itemId||null,targetTitle).run();
  }catch(err){return out({error:"Notification could not be prepared."},400,h)}
  try{
-  const delivery=await dispatchPush(env,record);
-  await env.DB.prepare("UPDATE notification_requests SET status=?,sent_count=?,failed_count=?,sent_at=?,delivery_error=? WHERE id=?").bind(delivery.status,delivery.sent,delivery.failed,new Date().toISOString(),delivery.failed?"Some devices could not receive the notification.":null,id).run();
-  await audit(env,u,"SEND_NOTIFICATION","notification_request",id,{recipient_scope:scope,church_id:storedChurch,target_screen:screen,sent_count:delivery.sent,failed_count:delivery.failed},ip);
-  return out({ok:true,id,...delivery},200,h);
+  const delivery=await dispatchPush(env,record),sentAt=new Date().toISOString();
+  await env.DB.prepare("UPDATE notification_requests SET status=?,sent_count=?,failed_count=?,sent_at=?,delivery_error=? WHERE id=?").bind(delivery.status,delivery.sent,delivery.failed,sentAt,delivery.failed?"Some devices could not receive the notification.":null,id).run();
+  await audit(env,u,"SEND_NOTIFICATION","notification_request",id,{recipient_scope:scope,church_id:storedChurch,target_screen:screen,sent_count:delivery.sent,failed_count:delivery.failed,sent_at:sentAt},ip);
+  return out({ok:true,id,...delivery,sent_at:sentAt,recipient_scope:scope},200,h);
  }catch(err){
   await env.DB.prepare("UPDATE notification_requests SET status='DELIVERY_FAILED',delivery_error=? WHERE id=?").bind(clean(err.message,500),id).run();
   return out({error:err.message||"FCM notification delivery failed. Check Firebase sender settings."},503,h);
@@ -610,7 +616,7 @@ if(notificationReview&&req.method==="POST"){
  let n=await env.DB.prepare("SELECT * FROM notification_requests WHERE id=? AND status='PENDING'").bind(notificationReview[1]).first();if(!n)return out({error:"Pending notification request not found"},404,h);
  let delivery={status:"REJECTED",sent:0,failed:0},finalStatus="REJECTED";
  if(requestedStatus==="APPROVED"){
-  try{delivery=await dispatchPush(env,{recipient_scope:n.recipient_scope||"CHURCH",church_id:n.church_id,title:n.title,message:n.message,target_screen:n.target_screen||"home",target_item_id:n.target_item_id||null});}
+  try{delivery=await dispatchPush(env,{recipient_scope:String(n.recipient_scope||"CHURCH").toUpperCase()==="OTHERS"?"ALL":(n.recipient_scope||"CHURCH"),church_id:n.church_id,title:n.title,message:n.message,target_screen:n.target_screen||"home",target_item_id:n.target_item_id||null});}
   catch(err){return out({error:err.message||"FCM delivery failed. This request remains pending so it can be retried after Firebase is configured."},503,h)}
   finalStatus=delivery.status;
   await env.DB.prepare("UPDATE notification_requests SET status=?,approved_by=?,sent_count=?,failed_count=?,sent_at=?,delivery_error=? WHERE id=?").bind(finalStatus,u.id,delivery.sent,delivery.failed,new Date().toISOString(),delivery.failed?"Some devices could not receive the notification.":null,n.id).run();
@@ -662,9 +668,9 @@ verses:{table:"daily_verses",fields:["church_id","audience_scope","verse_date","
 quizzes:{table:"quizzes",fields:["church_id","audience_scope","title","activity_type","description","question_text","answer_options","correct_answer","game_style","status","starts_at","ends_at"]},
 donations:{table:"donation_settings",fields:["church_id","upi_vpa","payee_name","donation_note","suggested_amounts_json","status"]},
  media:{table:"media_library",fields:["church_id","audience_scope","title","media_type","description","author","language","cover_image_url","media_url","external_url","duration_seconds","status"]},
- prayer_requests:{table:"prayer_requests",fields:["church_id","display_name","request_text","is_private","status","review_note"]},
+ prayer_requests:{table:"prayer_requests",fields:["church_id","display_name","request_text","requester_email","requester_phone","requester_city","category","urgency","preferred_contact","is_private","status","review_note"]},
 finance:{table:"finance_entries",fields:["church_id","entry_type","category","amount_minor","currency","entry_date","description","event_id"]},
-notifications:{table:"notification_requests",fields:["church_id","title","message","recipient_scope","target_screen","target_item_id","target_item_title","status","sent_count","failed_count"]},
+notifications:{table:"notification_requests",fields:["church_id","title","message","recipient_scope","target_screen","target_item_id","target_item_title","status","sent_count","failed_count","sent_at"]},
 approvals:{table:"approvals",fields:["church_id","request_type","request_id","review_note"]},
 transfers:{table:"member_transfers",fields:["member_id","from_church_id","to_church_id","reason"]},
 assignments:{table:"admin_assignments",fields:["user_id","church_id","module_key","can_view","can_create","can_edit","can_delete"]}
@@ -687,12 +693,18 @@ if(p==="/api/finance/events"&&req.method==="GET"){
  if(sheetsEnabled(env)){
   try{
    const d=await sheetsCall(env,"list",{table:"Events",filters:{church_id:churchId},sort_by:"start_at",direction:"desc",limit:200});
-   const items=(d.items||[]).filter(x=>["PUBLISHED","DRAFT","ACTIVE"].includes(String(x.status||"").toUpperCase())).map(x=>({id:x.id,title:x.title,start_at:x.start_at||null}));
-   return out({items},200,h);
+   const items=(d.items||[]).filter(x=>["PUBLISHED","DRAFT","ACTIVE","COMPLETED","ARCHIVED"].includes(String(x.status||"").toUpperCase())).map(x=>({id:x.id,title:x.title,start_at:x.start_at||null,end_at:x.end_at||null}));
+   const sums=await env.DB.prepare("SELECT event_id,SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END) income_minor,SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END) expense_minor FROM finance_entries WHERE church_id=? AND event_id IS NOT NULL GROUP BY event_id").bind(churchId).all();
+   const byEvent=new Map((sums.results||[]).map(x=>[String(x.event_id),x]));
+   const enriched=items.map(event=>{const sum=byEvent.get(String(event.id))||{};const income=Number(sum.income_minor||0),expense=Number(sum.expense_minor||0),endMs=Date.parse(event.end_at||"");return {...event,income_minor:income,expense_minor:expense,balance_minor:income-expense,event_ended:Number.isFinite(endMs)&&Date.now()>=endMs};});
+   return out({items:enriched},200,h);
   }catch(err){return out({error:err.message||"Could not load events from Google Sheets"},503,h)}
  }
- const rows=await env.DB.prepare("SELECT id,title,start_at FROM events WHERE church_id=? AND status IN ('PUBLISHED','DRAFT','ACTIVE') ORDER BY start_at DESC LIMIT 200").bind(churchId).all();
- return out({items:rows.results||[]},200,h);
+ const rows=await env.DB.prepare("SELECT id,title,start_at,end_at FROM events WHERE church_id=? AND status IN ('PUBLISHED','DRAFT','ACTIVE','COMPLETED','ARCHIVED') ORDER BY start_at DESC LIMIT 200").bind(churchId).all();
+ const sums=await env.DB.prepare("SELECT event_id,SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END) income_minor,SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END) expense_minor FROM finance_entries WHERE church_id=? AND event_id IS NOT NULL GROUP BY event_id").bind(churchId).all();
+ const byEvent=new Map((sums.results||[]).map(x=>[String(x.event_id),x]));
+ const items=(rows.results||[]).map(event=>{const sum=byEvent.get(String(event.id))||{};const income=Number(sum.income_minor||0),expense=Number(sum.expense_minor||0),endMs=Date.parse(event.end_at||"");return {...event,income_minor:income,expense_minor:expense,balance_minor:income-expense,event_ended:Number.isFinite(endMs)&&Date.now()>=endMs};});
+ return out({items},200,h);
 }
 let mm=p.match(/^\/api\/modules\/([a-z]+)$/);
 if(mm&&moduleDefs[mm[1]]){
@@ -795,7 +807,7 @@ if(mm&&moduleDefs[mm[1]]){
    const b=await req.json(),audienceScope=String(b.audience_scope||"CHURCH").toUpperCase(),requestedChurch=clean(b.church_id,64),vpa=clean(b.upi_vpa,128),payee=clean(b.payee_name,100);
    if(!["CHURCH","ALL","OTHERS"].includes(audienceScope)||!/^[-A-Za-z0-9._]{2,128}@[A-Za-z0-9.-]{2,64}$/.test(vpa)||payee.length<2)return out({error:"Choose an audience, enter a valid UPI ID and payee name."},400,h);
    if(audienceScope==="CHURCH"){const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(requestedChurch).first();if(!church)return out({error:"Choose an active church."},400,h)}
-   const churchIds=audienceScope==="CHURCH"?[requestedChurch]:audienceScope==="OTHERS"?[SYSTEM_CHURCH_ID]:(await env.DB.prepare("SELECT id FROM churches WHERE is_active=1 AND is_system=0").all()).results.map(x=>x.id);
+   const churchIds=audienceScope==="CHURCH"?[requestedChurch]:audienceScope==="OTHERS"?[SYSTEM_CHURCH_ID]:[...(await env.DB.prepare("SELECT id FROM churches WHERE is_active=1 AND is_system=0").all()).results.map(x=>x.id),SYSTEM_CHURCH_ID];
    const amounts=Array.isArray(b.suggested_amounts)?b.suggested_amounts.map(Number).filter(x=>Number.isInteger(x)&&x>=1&&x<=100000):[100,200,500,1000];
    const statements=[];
    for(const churchId of churchIds){
@@ -819,6 +831,23 @@ if(mm&&moduleDefs[mm[1]]){
    b.audience_scope=audienceScope;
   }
   if(["members","attendance","finance"].includes(key)&&!b.church_id)return out({error:"Select a church"},400,h);
+  if(key==="finance"){
+   const entryType=String(b.entry_type||"").toUpperCase(),eventId=clean(b.event_id,100),churchId=clean(b.church_id,64);
+   if(!["INCOME","EXPENSE"].includes(entryType))return out({error:"Choose Income or Expense."},400,h);
+   if(eventId){
+    let event=null;
+    try{
+     if(sheetsEnabled(env)){const record=await sheetsCall(env,"get",{table:"Events",id:eventId});event=record.item||null;}
+     else event=await env.DB.prepare("SELECT id,church_id,title,end_at FROM events WHERE id=?").bind(eventId).first();
+    }catch(err){return out({error:err.message||"The linked event could not be checked."},503,h)}
+    if(!event||String(event.church_id)!==churchId)return out({error:"Choose an event belonging to this church."},400,h);
+    if(entryType==="EXPENSE"){
+     const eventEnd=Date.parse(event.end_at||"");
+     if(!Number.isFinite(eventEnd))return out({error:"Set the event end date and time before uploading its expenses."},400,h);
+     if(Date.now()<eventEnd)return out({error:"Event expenses can be entered only after the event has ended. You can record the money received now."},409,h);
+    }
+   }
+  }
   if(sheetsModuleTables[key]&&sheetsEnabled(env)){
    const keys=def.fields.filter(k=>Object.prototype.hasOwnProperty.call(b,k)),id=uid(),record={id};
    for(const k of keys)if(k!=="audience_scope")record[k]=b[k]===""?null:b[k];
