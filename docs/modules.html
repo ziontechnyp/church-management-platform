@@ -431,7 +431,7 @@ function renderFinanceSummary(items,totals=financeTotals){
  for(const event of items){
   const eventEnd=Date.parse(event.end_at||'');
   const ended=Number.isFinite(eventEnd)&&Date.now()>=eventEnd;
-  addCard(event.title||'Untitled event',event.income_minor,event.expense_minor,event.balance_minor,
+  addCard(event.church_name?(event.title||'Untitled event')+' · '+event.church_name:(event.title||'Untitled event'),event.income_minor,event.expense_minor,event.balance_minor,
    ended?'Event ended — expense entries are enabled.':event.end_at?'Expenses unlock after '+new Date(event.end_at).toLocaleString():'Set the event end date and time before entering expenses.');
  }
 }
@@ -458,9 +458,24 @@ async function loadFinanceEvents(){
  const keep=select.value;select.replaceChildren();
  const general=document.createElement('option');general.value='';general.textContent='General church record — not linked to an event';select.append(general);
  if(!selectedChurch||selectedChurch==='*'){
-  financeEvents=[];financeTotals={};renderFinanceSummary(financeEvents,financeTotals);
-  select.disabled=true;select.title='Choose one specific church to link this transaction to an event.';
-  const note=document.createElement('option');note.value='';note.textContent='Choose one church first to see its events';select.append(note);
+  financeEvents=[];financeTotals={};
+  select.disabled=true;
+  if(selectedChurch==='*'&&me.role==='MAIN_ADMIN'){
+   select.title='Select a specific church before recording a transaction.';
+   const note=document.createElement('option');note.value='';note.textContent='Choose a church in the filter to add a meeting-linked transaction';select.append(note);
+   try{
+    const d=await api('/api/finance/events?church_id=*');
+    financeEvents=d.items||[];financeTotals=d.totals||{};
+    renderFinanceSummary(financeEvents,financeTotals);
+   }catch(e){
+    const note=document.createElement('p');note.className='muted';note.textContent='Could not load all-church totals: '+e.message;
+    $('financeSummary').replaceChildren(note);
+   }
+  }else{
+   select.title='Choose one specific church to link this transaction to an event.';
+   const note=document.createElement('option');note.value='';note.textContent='Choose one church first to see its events';select.append(note);
+   renderFinanceSummary(financeEvents,financeTotals);
+  }
   updateFinanceGate();return;
  }
  select.disabled=false;select.title='';
