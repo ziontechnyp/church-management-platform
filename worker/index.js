@@ -418,7 +418,7 @@ if(quizSubmit&&req.method==="POST"){
 if(p==="/api/setup"&&req.method==="POST"){if(!env.BOOTSTRAP_TOKEN||req.headers.get("X-Bootstrap-Token")!==env.BOOTSTRAP_TOKEN)return out({error:"Unauthorized"},401,h);let c=await env.DB.prepare("SELECT COUNT(*) n FROM users").first();if(c.n)return out({error:"Setup already completed"},409,h);let b=await req.json(),name=clean(b.name,100),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||password.length<12)return out({error:"Enter a valid name, email and password of at least 12 characters"},400,h);let id=uid();await env.DB.prepare("INSERT INTO users(id,name,email,password_hash) VALUES(?,?,?,?)").bind(id,name,email,await hash(password)).run();await audit(env,{id},"CREATE","user",id,{email},ip);return out({ok:true,message:"Admin created; delete BOOTSTRAP_TOKEN now"},201,h)}
 if(p==="/api/login"&&req.method==="POST"){
  const b=await req.json(),email=clean(b.email,190).toLowerCase(),password=String(b.password||"");
- if(!/^\\S+@\\S+\\.\\S+$/.test(email)||!password)return out({error:"Enter your email and password."},400,h);
+ if(!/^\S+@\S+\.\S+$/.test(email)||!password)return out({error:"Enter your email and password."},400,h);
  const emailHash=await th(email),requesterHash=ip?await th(ip):"";
  const limits=await env.DB.prepare("SELECT COUNT(*) AS n FROM app_auth_attempts WHERE (email_hash=? OR (?<>'' AND requester_hash=?)) AND succeeded=0 AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(emailHash,requesterHash,requesterHash).first();
  if(Number(limits?.n||0)>=8)return out({error:"Too many sign-in attempts. Please try again later."},429,h);
