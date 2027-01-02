@@ -98,6 +98,9 @@ assert(worker.includes("NOTIFY_CONTENT") && worker.includes("target_item_id:reco
   "Content notification must be logged and deep-link to the published item");
 assert(worker.includes("audience_scope='OTHERS'"),
   "Others-only notifications must not be sent to church devices");
+assert(worker.includes('if(scope==="ALL"||scope==="OTHERS")') &&
+  worker.includes('scope==="CHURCH"?"CHURCH":"ALL"'),
+  "Generic notification sends must preserve the Others audience instead of converting it to All users");
 assert(worker.includes('"quizzes","audiobooks","videos","verses","groups"'),
   "Notification destinations must include all supported content screens");
 assert(modules.includes("notify.textContent='Notify users'") && modules.includes("'/api/modules/'+current+'/'+encodeURIComponent(item.id)+'/notify'"),
