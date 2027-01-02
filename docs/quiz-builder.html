@@ -29,10 +29,10 @@ function refreshCorrectOptions(card,preferredIndex){
  const select=card.querySelector('.correctOption');
  if(!select)return;
  const options=[...card.querySelectorAll('.optionInput')].map(x=>x.value.trim()).filter(Boolean);
- const current=preferredIndex===undefined?Number(select.value||0):preferredIndex;
+ const currentValue=preferredIndex===undefined?select.value:String(preferredIndex);
  select.replaceChildren(new Option('Choose the correct choice',''));
  options.forEach((label,index)=>select.append(new Option(label,index)));
- if(options.length&&current>=0&&current<options.length)select.value=String(current);
+ if(currentValue!==''&&Number.isInteger(Number(currentValue))&&Number(currentValue)>=0&&Number(currentValue)<options.length)select.value=String(currentValue);
 }
 function questionCard(index){
  const card=document.createElement('article');card.className='qcard';card.dataset.index=index;
