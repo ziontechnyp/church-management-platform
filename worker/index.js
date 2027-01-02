@@ -7,7 +7,8 @@ function financeValidation(entry){
  if(!Number.isSafeInteger(amount)||amount<=0)return "Enter a valid amount greater than ₹0.";
  if(!clean(entry.category,80))return "Enter a finance category.";
  const date=clean(entry.entry_date,10);
- if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return "Choose a valid transaction date.";
+ const dateParts=date.split("-");
+ if(dateParts.length!==3||dateParts[0].length!==4||dateParts[1].length!==2||dateParts[2].length!==2||dateParts.some(part=>Array.from(part).some(ch=>ch<"0"||ch>"9")))return "Choose a valid transaction date.";
  const parsed=new Date(date+"T00:00:00.000Z");
  if(Number.isNaN(parsed.valueOf())||parsed.toISOString().slice(0,10)!==date)return "Choose a real calendar date.";
  if(String(entry.currency||"INR").toUpperCase()!=="INR")return "Finance records currently support INR only.";
