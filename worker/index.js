@@ -60,7 +60,8 @@ async function sendOneFcm(env,token,title,body,link,access,platform="web"){
 async function dispatchPush(env,notification){
  const scope=String(notification.recipient_scope||"CHURCH").toUpperCase();
  let query,bind=[];
- if(scope==="ALL"||scope==="OTHERS")query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1";
+ if(scope==="ALL")query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1";
+ else if(scope==="OTHERS")query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1 AND audience_scope='OTHERS'";
  else {query="SELECT token,church_id,platform,audience_scope FROM push_subscriptions WHERE is_active=1 AND audience_scope='CHURCH' AND church_id=?";bind=[notification.church_id]}
  const rows=await (bind.length?env.DB.prepare(query).bind(...bind).all():env.DB.prepare(query).all());
  const devices=rows.results||[];
@@ -87,6 +88,46 @@ async function resolveNotificationItem(env,churchId,screen,itemId){
  if(!item||String(item.church_id)!==String(churchId)||String(item.status||"").toUpperCase()!=="PUBLISHED")throw new Error("The selected item is not published in this church. Refresh the item list.");
  return {title:item.title||item.reference||"Selected item"};
 }
+const notificationContentSources={
+ events:{table:"events",sheet:"Events",screen:"events"},
+ songs:{table:"songs",sheet:"Songs",screen:"songs"},
+ quotes:{table:"quotes",sheet:"Quotes",screen:"quotes"},
+ verses:{table:"daily_verses",screen:"verses"},
+ quizzes:{table:"quizzes",screen:"quizzes"},
+ groups:{table:"groups_data",screen:"groups"},
+ media:{table:"media_library",screen:null}
+};
+async function getNotificationContent(env,type,id){
+ const source=notificationContentSources[type];
+ if(!source)throw new Error("This section does not publish public content.");
+ let item=null;
+ if(source.sheet&&sheetsEnabled(env)){
+  const result=await sheetsCall(env,"get",{table:source.sheet,id});
+  item=result.item||null;
+ }else{
+  item=await env.DB.prepare("SELECT * FROM "+source.table+" WHERE id=?").bind(id).first();
+ }
+ if(!item)throw new Error("Content record not found.");
+ const active=type==="groups"?Number(item.is_active)!==0:String(item.status||"").toUpperCase()==="PUBLISHED";
+ if(!active)throw new Error(type==="groups"?"Activate this group before notifying users.":"Publish this content before notifying users.");
+ let scope=String(item.audience_scope||"CHURCH").toUpperCase(),churchId=item.church_id||null;
+ if(source.sheet){
+  const metadata=await env.DB.prepare("SELECT audience_scope,anchor_church_id FROM content_audiences WHERE record_type=? AND record_id=?").bind(type,id).first();
+  if(metadata){
+   scope=String(metadata.audience_scope||scope).toUpperCase();
+   churchId=metadata.anchor_church_id||churchId;
+  }
+ }
+ if(!["CHURCH","ALL","OTHERS"].includes(scope))throw new Error("The content audience is invalid. Edit and save its audience before notifying users.");
+ if(scope==="CHURCH"){
+  const church=await env.DB.prepare("SELECT id FROM churches WHERE id=? AND is_active=1 AND is_system=0").bind(churchId||"").first();
+  if(!church)throw new Error("The content is not linked to an active church.");
+ }
+ const screen=type==="media"?(String(item.media_type||"").toUpperCase()==="AUDIOBOOK"?"audiobooks":"videos"):source.screen;
+ const title=clean(item.title||item.name||item.quote_text||item.reference,120)||"New church content";
+ return {item,audience_scope:scope,church_id:scope==="CHURCH"?churchId:null,screen,title};
+}
+
 async function auth(r,e){let t=(r.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");if(!t)return null;return e.DB.prepare("SELECT u.id,u.name,u.email,COALESCE(a.role,u.role) role FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN admin_accounts a ON a.user_id=u.id WHERE s.token_hash=? AND s.expires_at>? AND u.is_active=1 AND (a.user_id IS NULL OR a.is_active=1)").bind(await th(t),new Date().toISOString()).first()}
 
 const SYSTEM_CHURCH_ID="__zion_independent__";
@@ -568,10 +609,49 @@ if(adminPermRoute&&req.method==="PUT"){
  await audit(env,u,"REPLACE_PERMISSIONS","small_admin",target.user_id,{previous_count:old.results.length,new_count:items.length},ip);return out({ok:true,count:items.length},200,h)
 }
 
+let contentNotifyRoute=p.match(/^\/api\/modules\/(events|songs|quotes|verses|quizzes|groups|media)\/([0-9a-f-]+)\/notify$/i);
+if(contentNotifyRoute&&req.method==="POST"){
+ const type=contentNotifyRoute[1].toLowerCase(),recordId=contentNotifyRoute[2];
+ let resolved;
+ try{resolved=await getNotificationContent(env,type,recordId);}
+ catch(err){return out({error:err.message||"Published content could not be checked."},400,h)}
+ const {audience_scope:scope,church_id:churchId,screen,title}=resolved;
+ if(u.role!=="MAIN_ADMIN"){
+  if(scope!=="CHURCH")return out({error:"Small Admins can notify only the selected church audience."},403,h);
+  const contentPermission=await env.DB.prepare("SELECT can_view FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key=?").bind(u.id,churchId,type).first();
+  const notifyPermission=await env.DB.prepare("SELECT can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='notifications'").bind(u.id,churchId).first();
+  if(!contentPermission?.can_view||!notifyPermission?.can_create)return out({error:"You need content viewing and notification creation permission for this church."},403,h);
+ }
+ const body=await req.json().catch(()=>({}));
+ const message=clean(body.message,1000)||"New content has been shared with you. Tap to open it in Zion.";
+ const id=uid(),record={id,church_id:churchId,title,message,recipient_scope:scope,target_screen:screen,target_item_id:recordId,target_item_title:title};
+ if(u.role!=="MAIN_ADMIN"){
+  try{
+   await env.DB.prepare("INSERT INTO notification_requests(id,church_id,title,message,audience,status,requested_by,recipient_scope,target_screen,target_item_id,target_item_title) VALUES(?,?,?,?,?,'PENDING',?,?,?,?,?)")
+    .bind(id,churchId,title,message,"CHURCH",u.id,scope,screen,recordId,title).run();
+  }catch(err){return out({error:"Notification request could not be saved."},400,h)}
+  await audit(env,u,"REQUEST_CONTENT_NOTIFICATION",type,recordId,{church_id:churchId,recipient_scope:scope,target_screen:screen,notification_id:id},ip);
+  return out({ok:true,id,status:"PENDING",recipient_scope:scope,target_screen:screen,message:"Notification request sent to Main Admin for approval."},201,h);
+ }
+ try{
+  await env.DB.prepare("INSERT INTO notification_requests(id,church_id,title,message,audience,status,requested_by,approved_by,recipient_scope,target_screen,target_item_id,target_item_title) VALUES(?,?,?,?,?,'SENDING',?,?, ?,?,?,?)")
+   .bind(id,churchId,title,message,scope,u.id,u.id,scope,screen,recordId,title).run();
+ }catch(err){return out({error:"Notification could not be prepared."},400,h)}
+ try{
+  const delivery=await dispatchPush(env,record),sentAt=new Date().toISOString();
+  await env.DB.prepare("UPDATE notification_requests SET status=?,sent_count=?,failed_count=?,sent_at=?,delivery_error=? WHERE id=?")
+   .bind(delivery.status,delivery.sent,delivery.failed,sentAt,delivery.failed?"Some devices could not receive the notification.":null,id).run();
+  await audit(env,u,"NOTIFY_CONTENT",type,recordId,{notification_id:id,recipient_scope:scope,sent_count:delivery.sent,failed_count:delivery.failed,sent_at:sentAt},ip);
+  return out({ok:true,id,...delivery,recipient_scope:scope,target_screen:screen,sent_at:sentAt},200,h);
+ }catch(err){
+  await env.DB.prepare("UPDATE notification_requests SET status='DELIVERY_FAILED',delivery_error=? WHERE id=?").bind(clean(err.message,500),id).run();
+  return out({error:err.message||"FCM notification delivery failed. Check Firebase sender settings."},503,h);
+ }
+}
 if(p==="/api/notifications/send"&&req.method==="POST"){
  const b=await req.json(),requestedChurch=clean(b.church_id,64),rawScope=String(b.recipient_scope|| (requestedChurch==="*"?"ALL":requestedChurch?"CHURCH":"ALL")).toUpperCase(),scope=rawScope==="OTHERS"?"ALL":rawScope,title=clean(b.title,120),message=clean(b.message,1000),screen=clean(b.target_screen,20).toLowerCase(),itemId=clean(b.target_item_id,100);
  if(!["CHURCH","ALL"].includes(scope)||!title||!message)return out({error:"Choose One church or All users, then enter a notification title and message."},400,h);
- if(!["home","events","songs","quotes"].includes(screen))return out({error:"Choose a valid destination screen."},400,h);
+ if(!["home","events","songs","quotes","quizzes","audiobooks","videos","verses","groups"].includes(screen))return out({error:"Choose a valid destination screen."},400,h);
  if(scope==="ALL"){
   if(u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can send notifications to All users (church and non-church users)."},403,h);
   if(itemId)return out({error:"Specific published items can only be linked to one church notification."},400,h);
@@ -616,7 +696,7 @@ if(notificationReview&&req.method==="POST"){
  let n=await env.DB.prepare("SELECT * FROM notification_requests WHERE id=? AND status='PENDING'").bind(notificationReview[1]).first();if(!n)return out({error:"Pending notification request not found"},404,h);
  let delivery={status:"REJECTED",sent:0,failed:0},finalStatus="REJECTED";
  if(requestedStatus==="APPROVED"){
-  try{delivery=await dispatchPush(env,{recipient_scope:String(n.recipient_scope||"CHURCH").toUpperCase()==="OTHERS"?"ALL":(n.recipient_scope||"CHURCH"),church_id:n.church_id,title:n.title,message:n.message,target_screen:n.target_screen||"home",target_item_id:n.target_item_id||null});}
+  try{delivery=await dispatchPush(env,{recipient_scope:n.recipient_scope||"CHURCH",church_id:n.church_id,title:n.title,message:n.message,target_screen:n.target_screen||"home",target_item_id:n.target_item_id||null});}
   catch(err){return out({error:err.message||"FCM delivery failed. This request remains pending so it can be retried after Firebase is configured."},503,h)}
   finalStatus=delivery.status;
   const sentAt=new Date().toISOString();
