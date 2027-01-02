@@ -780,11 +780,14 @@ async function getSheetContentAudience(type,records){
 if(p==="/api/finance/events"&&req.method==="GET"){
  const churchId=url.searchParams.get("church_id")||"";
  if(!churchId)return out({error:"Choose a church to load its events"},400,h);
- if(u.role!=="MAIN_ADMIN"){
+ const allChurches=churchId==="*";
+ if(allChurches&&u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can view finance across all churches."},403,h);
+ if(!allChurches&&u.role!=="MAIN_ADMIN"){
   const perm=await env.DB.prepare("SELECT can_view,can_create FROM admin_assignments WHERE user_id=? AND church_id=? AND module_key='finance'").bind(u.id,churchId).first();
   if(!perm||!(perm.can_view||perm.can_create))return out({error:"Access denied for this church's finance records"},403,h);
  }
- const totalRow=await env.DB.prepare("SELECT COUNT(*) AS entry_count,COALESCE(SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END),0) income_minor,COALESCE(SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END),0) expense_minor,COALESCE(SUM(CASE WHEN (event_id IS NULL OR event_id='') AND entry_type='INCOME' THEN amount_minor ELSE 0 END),0) general_income_minor,COALESCE(SUM(CASE WHEN (event_id IS NULL OR event_id='') AND entry_type='EXPENSE' THEN amount_minor ELSE 0 END),0) general_expense_minor,SUM(CASE WHEN event_id IS NULL OR event_id='' THEN 1 ELSE 0 END) general_count FROM finance_entries WHERE church_id=?").bind(churchId).first();
+ const totalsSql="SELECT COUNT(*) AS entry_count,COALESCE(SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END),0) income_minor,COALESCE(SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END),0) expense_minor,COALESCE(SUM(CASE WHEN (event_id IS NULL OR event_id='') AND entry_type='INCOME' THEN amount_minor ELSE 0 END),0) general_income_minor,COALESCE(SUM(CASE WHEN (event_id IS NULL OR event_id='') AND entry_type='EXPENSE' THEN amount_minor ELSE 0 END),0) general_expense_minor,SUM(CASE WHEN event_id IS NULL OR event_id='' THEN 1 ELSE 0 END) general_count FROM finance_entries";
+ const totalRow=allChurches?await env.DB.prepare(totalsSql).first():await env.DB.prepare(totalsSql+" WHERE church_id=?").bind(churchId).first();
  const totals={
   entry_count:Number(totalRow?.entry_count||0),
   income_minor:Number(totalRow?.income_minor||0),
@@ -795,22 +798,28 @@ if(p==="/api/finance/events"&&req.method==="GET"){
   general_expense_minor:Number(totalRow?.general_expense_minor||0),
   general_balance_minor:Number(totalRow?.general_income_minor||0)-Number(totalRow?.general_expense_minor||0)
  };
+ const churchRows=await env.DB.prepare("SELECT id,name FROM churches WHERE is_system=0").all();
+ const churchNames=new Map((churchRows.results||[]).map(x=>[String(x.id),x.name||""]));
  if(sheetsEnabled(env)){
   try{
-   const d=await sheetsCall(env,"list",{table:"Events",filters:{church_id:churchId},sort_by:"start_at",direction:"desc",limit:200});
-   const items=(d.items||[]).filter(x=>["PUBLISHED","DRAFT","ACTIVE","COMPLETED","ARCHIVED"].includes(String(x.status||"").toUpperCase())).map(x=>({id:x.id,title:x.title,start_at:x.start_at||null,end_at:x.end_at||null}));
-   const sums=await env.DB.prepare("SELECT event_id,SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END) income_minor,SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END) expense_minor FROM finance_entries WHERE church_id=? AND event_id IS NOT NULL AND event_id<>'' GROUP BY event_id").bind(churchId).all();
+   const d=await sheetsCall(env,"list",{table:"Events",filters:allChurches?{}:{church_id:churchId},sort_by:"start_at",direction:"desc",limit:500});
+   const items=(d.items||[]).filter(x=>["PUBLISHED","DRAFT","ACTIVE","COMPLETED","ARCHIVED"].includes(String(x.status||"").toUpperCase())).map(x=>({id:x.id,title:x.title,start_at:x.start_at||null,end_at:x.end_at||null,church_id:x.church_id||null,church_name:churchNames.get(String(x.church_id||""))||""}));
+   const sumsSql="SELECT event_id,SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END) income_minor,SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END) expense_minor FROM finance_entries WHERE event_id IS NOT NULL AND event_id<>''"+(allChurches?"":" AND church_id=?")+" GROUP BY event_id";
+   const sums=allChurches?await env.DB.prepare(sumsSql).all():await env.DB.prepare(sumsSql).bind(churchId).all();
    const byEvent=new Map((sums.results||[]).map(x=>[String(x.event_id),x]));
    const enriched=items.map(event=>{const sum=byEvent.get(String(event.id))||{};const income=Number(sum.income_minor||0),expense=Number(sum.expense_minor||0),endMs=Date.parse(event.end_at||"");return {...event,income_minor:income,expense_minor:expense,balance_minor:income-expense,event_ended:Number.isFinite(endMs)&&Date.now()>=endMs};});
    return out({items:enriched,totals},200,h);
   }catch(err){return out({error:err.message||"Could not load events from Google Sheets"},503,h)}
  }
- const rows=await env.DB.prepare("SELECT id,title,start_at,end_at FROM events WHERE church_id=? AND status IN ('PUBLISHED','DRAFT','ACTIVE','COMPLETED','ARCHIVED') ORDER BY start_at DESC LIMIT 200").bind(churchId).all();
- const sums=await env.DB.prepare("SELECT event_id,SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END) income_minor,SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END) expense_minor FROM finance_entries WHERE church_id=? AND event_id IS NOT NULL AND event_id<>'' GROUP BY event_id").bind(churchId).all();
+ const eventsSql="SELECT e.id,e.title,e.start_at,e.end_at,e.church_id,c.name church_name FROM events e LEFT JOIN churches c ON c.id=e.church_id WHERE e.status IN ('PUBLISHED','DRAFT','ACTIVE','COMPLETED','ARCHIVED')"+(allChurches?"":" AND e.church_id=?")+" ORDER BY e.start_at DESC LIMIT 500";
+ const rows=allChurches?await env.DB.prepare(eventsSql).all():await env.DB.prepare(eventsSql).bind(churchId).all();
+ const sumsSql="SELECT event_id,SUM(CASE WHEN entry_type='INCOME' THEN amount_minor ELSE 0 END) income_minor,SUM(CASE WHEN entry_type='EXPENSE' THEN amount_minor ELSE 0 END) expense_minor FROM finance_entries WHERE event_id IS NOT NULL AND event_id<>''"+(allChurches?"":" AND church_id=?")+" GROUP BY event_id";
+ const sums=allChurches?await env.DB.prepare(sumsSql).all():await env.DB.prepare(sumsSql).bind(churchId).all();
  const byEvent=new Map((sums.results||[]).map(x=>[String(x.event_id),x]));
  const items=(rows.results||[]).map(event=>{const sum=byEvent.get(String(event.id))||{};const income=Number(sum.income_minor||0),expense=Number(sum.expense_minor||0),endMs=Date.parse(event.end_at||"");return {...event,income_minor:income,expense_minor:expense,balance_minor:income-expense,event_ended:Number.isFinite(endMs)&&Date.now()>=endMs};});
  return out({items,totals},200,h);
 }
+
 let mm=p.match(/^\/api\/modules\/([a-z]+)$/);
 if(mm&&moduleDefs[mm[1]]){
  const key=mm[1],def=moduleDefs[key];
