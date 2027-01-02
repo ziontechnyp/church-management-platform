@@ -127,6 +127,12 @@ assert(worker.includes("Event expenses can be entered only after the event has e
 assert(modules.includes("All church transactions") && modules.includes("General / unlinked transactions") &&
   modules.includes("rupees<=0"),
   "Finance Admin screen must display overall/general totals and require positive amounts");
+assert(worker.includes('if(allChurches&&u.role!=="MAIN_ADMIN")') &&
+  worker.includes('allChurches?await env.DB.prepare(totalsSql).first()'),
+  "All-church finance summaries must be Main Admin-only and aggregate the entire ledger");
+assert(modules.includes("api('/api/finance/events?church_id=*')") &&
+  modules.includes("Select a specific church before recording a transaction."),
+  "All-church finance view must show summary only and require one church to add transactions");
 assert(1000000-999900===100,
   "Example: ₹10,000 received minus ₹9,999 spent must leave ₹1");
 
