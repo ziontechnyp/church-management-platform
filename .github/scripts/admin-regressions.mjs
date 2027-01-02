@@ -102,6 +102,8 @@ assert(worker.includes('"quizzes","audiobooks","videos","verses","groups"'),
   "Notification destinations must include all supported content screens");
 assert(modules.includes("notify.textContent='Notify users'") && modules.includes("'/api/modules/'+current+'/'+encodeURIComponent(item.id)+'/notify'"),
   "Every published content row must expose its Notify users action");
+assert(quiz.includes('id="notifyExisting"') && quiz.includes("'/api/modules/quizzes/'+encodeURIComponent(quiz.id)+'/notify'"),
+  "The dedicated quiz builder must also expose Notify users for a selected published quiz");
 assert(userApp.includes('data-tab="verses"') && userApp.includes('data-tab="groups"'),
   "The user app must include Daily verse and Groups notification destinations");
 
