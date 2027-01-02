@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Church content & tools | Zion Admin</title>
+<style>
+.finance-summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0 18px}
+.finance-summary-card{border:1px solid #dbe4ee;border-radius:12px;padding:14px;background:#fff}
+.finance-summary-card h4{margin:0 0 8px}.finance-summary-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.finance-summary-values span{display:block;font-size:12px;color:#64748b}.finance-summary-values b{display:block;margin-top:3px;font-size:14px}
+.finance-summary-status{margin-top:10px;font-size:12px;color:#64748b}.finance-gate{padding:10px 12px;border-radius:10px;background:#fff7ed;color:#9a3412;font-size:13px;margin:10px 0}
+</style>
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/admin.css">
 <script src="js/config.js"></script>
@@ -73,6 +80,7 @@
     <div class="module-card-title"><div><h3 id="formHeading">Add a record</h3><p id="formHelp" class="muted">Complete the details below and save.</p></div><span id="formMode" class="module-mode">NEW</span></div>
     <div id="scopeNote" class="module-scope-note"></div>
     <form id="entry" class="module-form" novalidate></form>
+    <p id="financeGateNote" class="finance-gate" hidden></p>
     <div class="formactions module-form-actions">
      <button class="primary" id="save" type="button">Save record</button>
      <button class="secondary" id="cancelEdit" type="button" hidden>Cancel editing</button>
@@ -83,6 +91,7 @@
    <article class="card module-records-card">
     <div class="module-records-head"><div><h3>Saved records</h3><p class="muted">Records saved for the selected church.</p></div><button id="refreshRows" type="button" class="secondary">Refresh</button></div>
     <div id="recordCount" class="record-count">Loading records…</div>
+    <div id="financeSummary" class="finance-summary-grid" hidden></div>
     <div class="tablewrap"><table class="module-table"><thead id="thead"></thead><tbody id="tbody"><tr><td>Choose a section.</td></tr></tbody></table></div>
    </article>
   </div>
@@ -214,15 +223,15 @@ const defs={
  },
  finance:{
   label:'Finance records',category:'Church operations',icon:'₹',
-  description:'Record church income and expenses, and link each transaction to a specific event when needed.',
-  help:'Enter the amount in rupees. Choose an event if this transaction belongs to a particular programme. Leave it as general church finance otherwise.',
+  description:'Track money received for each meeting, then add its expenses after the event has ended. Zion calculates the remaining balance automatically.',
+  help:'Record Income when funds are received. After the linked event end time, record each Expense. Example: ₹10,000 received − ₹9,999 spent = ₹1 remaining. General church transactions can still be recorded without an event.',
   churchRequired:true,
   fields:[
-   {key:'entry_type',label:'Transaction type',type:'select',required:true,options:[['INCOME','Income — money received'],['EXPENSE','Expense — money spent']]},
+   {key:'entry_type',label:'Transaction type',type:'select',required:true,options:[['INCOME','Income — money received'],['EXPENSE','Expense — money spent']],help:'Record money received when you receive it. Event expenses unlock only after that event ends.'},
    {key:'category',label:'Category',required:true,placeholder:'e.g. Offerings, Rent, Welfare'},
    {key:'amount_rupees',label:'Amount (₹)',type:'number',required:true,min:'0',step:'0.01',placeholder:'e.g. 1500.00'},
    {key:'entry_date',label:'Transaction date',type:'date',required:true},
-   {key:'event_id',label:'Related event (optional)',type:'select',options:[['','General church record — not linked to an event']],help:'Choose the church event this income or expense belongs to. Leave the default for regular church finance.'},
+   {key:'event_id',label:'Meeting / event (optional)',type:'select',options:[['','General church record — not linked to an event']],help:'Link this amount to a meeting. Event income can be recorded before the meeting. Expenses are available only after its scheduled end time.'},
    {key:'currency',label:'Currency',type:'select',options:[['INR','Indian Rupee (₹)']],defaultValue:'INR'},
    {key:'description',label:'Notes',type:'textarea',wide:true,placeholder:'Add a short explanation (optional).'}
   ],
@@ -230,31 +239,37 @@ const defs={
  },
  prayer_requests:{
    label:'Prayer requests',category:'Member activities',icon:'🙏',
-   description:'Review prayer requests submitted privately by people using the Zion Church app.',
-   help:'Review each request, update its status and add an internal review note. Private requests are not published to app users.',
-   churchRequired:true,
+   description:'Review prayer requests from church members and people who use Zion without belonging to a church.',
+   help:'Anyone can submit a request without signing in or choosing a church. Review the request, use optional contact details only as requested, update its status and keep internal notes private.',
+   churchRequired:false,
    fields:[
     {key:'display_name',label:'Name (optional)',placeholder:'Name supplied by the person'},
+    {key:'requester_email',label:'Email (optional)',type:'email'},
+    {key:'requester_phone',label:'Phone (optional)',type:'tel'},
+    {key:'requester_city',label:'City (optional)'},
+    {key:'category',label:'Prayer category',type:'select',options:[['HEALTH','Health'],['FAMILY','Family'],['WORK_STUDY','Work / studies'],['FINANCIAL','Financial needs'],['SPIRITUAL','Spiritual growth'],['THANKSGIVING','Thanksgiving'],['OTHER','Other']]},
+    {key:'urgency',label:'Priority',type:'select',options:[['NORMAL','Normal'],['URGENT','Urgent']]},
+    {key:'preferred_contact',label:'Preferred response',type:'select',options:[['NONE','No response needed'],['EMAIL','Email'],['PHONE','Phone call'],['WHATSAPP','WhatsApp']]},
     {key:'request_text',label:'Prayer request',type:'textarea',required:true,wide:true,placeholder:'Prayer request text'},
-    {key:'is_private',label:'Keep private',type:'select',options:[['1','Private — church team only'],['0','May be shared by the church']]},
+    {key:'is_private',label:'Privacy',type:'select',options:[['1','Private — prayer team only'],['0','May be shared by the church']]},
     {key:'status',label:'Review status',type:'select',options:[['PENDING','Pending review'],['APPROVED','Approved'],['ARCHIVED','Archived']]},
     {key:'review_note',label:'Internal review note',type:'textarea',wide:true,placeholder:'Internal note — not visible to the requester'}
    ],
-   columns:[['display_name','Name'],['request_text','Prayer request'],['is_private','Privacy'],['status','Status'],['created_at','Submitted']]
+   columns:[['display_name','Name'],['category','Category'],['urgency','Priority'],['requester_email','Email'],['requester_phone','Phone'],['request_text','Prayer request'],['is_private','Privacy'],['status','Status'],['created_at','Submitted']]
   },
  notifications:{
   label:'Push notifications',category:'Member activities',icon:'✉',
-  description:'Send a real device notification to people who enabled notifications for one church, all churches or Others. Tapping it opens the screen or content you choose.',
-  help:'Main Admin sends immediately. Small Admin requests are sent to Main Admin for approval before delivery.',
+  description:'Send to one church or use one All users action for every registered device, including church users and people without a church.',
+  help:'Main Admin sends immediately. Small Admin requests for one assigned church are sent to Main Admin for approval. All users includes both church and non-church devices.',
   churchRequired:true,
   fields:[
-   {key:'recipient_scope',label:'Who should receive it?',type:'select',options:[['CHURCH','One church'],['ALL','All churches'],['OTHERS','Others (people without a church)']]},
+   {key:'recipient_scope',label:'Who should receive it?',type:'select',options:[['CHURCH','One church'],['ALL','All users — churches and non-church users']]},
    {key:'title',label:'Notification title',required:true,placeholder:'e.g. Special Prayer Meeting'},
    {key:'message',label:'Message',type:'textarea',required:true,wide:true,placeholder:'Write a short message for the notification.'},
    {key:'target_screen',label:'When someone taps the notification, open',type:'select',options:[['home','Church home'],['events','Events'],['songs','Songs'],['quotes','Encouragement']]},
    {key:'target_item_id',label:'Open a specific published item (optional)',type:'select',options:[['','Open the selected screen']],help:'Choose a published event, song or encouragement item. Leave blank to open the section. Choose one specific church to link an individual item.'}
   ],
-  columns:[['title','Notification'],['target_screen','Opens'],['target_item_title','Linked item'],['status','Delivery status'],['sent_count','Devices reached']]
+  columns:[['title','Notification'],['target_screen','Opens'],['target_item_title','Linked item'],['status','Delivery status'],['sent_count','Devices reached'],['failed_count','Failed devices'],['sent_at','Sent at']]
  }
 };
 
