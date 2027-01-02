@@ -1,43 +1,48 @@
-# Zion Multi-Church Management Platform — Phase 1
+# Zion Church — Multi-Church Management Platform
 
-A first working foundation for the Zion multi-church admin platform.
+Zion is a shared church platform with a protected Admin workspace, a public User experience, and one Cloudflare Worker API backed by D1.
 
-## Current Phase 1 scope
-- Main Admin sign-in and one-time first-admin setup
-- Main Admin dashboard with church totals and recent audit activity
-- Church directory: create, search, edit, activate and deactivate
-- Cloudflare Worker API with D1 database binding
-- Password hashing (PBKDF2-SHA-256), hashed opaque sessions and server-side role checks
-- Audit log entries for administrator and church changes
-- GitHub Pages deployment workflow
+## Required client architecture
 
-This is a staging foundation, not yet approved for real member or financial records. Login throttling, password reset, stronger session/device management, security review and automated integration tests are still required before production use.
+- **Android:** User and Admin experiences in one fully native Kotlin + Jetpack Compose application. Android Admin must not be a website or WebView wrapper.
+- **iOS:** website-only access. iPhone and iPad users open the responsive User and Admin websites in Safari. No native iOS app is part of this architecture.
+- **Shared data:** Android User, Android Admin and the iOS websites use the same API, database, church records, content, event records, notification system and server-side permission checks.
 
-## Connected infrastructure
-- GitHub repository: https://github.com/ziontechnyp/church-management-platform
+## Live entry points
+
+- Admin website: https://ziontechnyp.github.io/church-management-platform/
+- User website (also the iOS web experience): https://ziontechnyp.github.io/church-management-platform/user/
+- API health endpoint: https://church-management-platform-api.zion-church-admin.workers.dev/api/health
 - Cloudflare Worker: https://church-management-platform-api.zion-church-admin.workers.dev
-- Worker health endpoint: https://church-management-platform-api.zion-church-admin.workers.dev/api/health
-- D1 database: `church-management-platform`
-- D1 database ID: `83044272-9809-4636-b8c8-a45c093d216b`
 
-## One-time setup checklist
-1. In GitHub, open **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**.
-2. In Cloudflare, open **Workers & Pages → church-management-platform-api → Settings → Variables and Secrets**.
-3. Add `BOOTSTRAP_TOKEN` as an encrypted secret. Use a long random value and keep it private.
-4. Confirm the Worker has D1 binding `DB` pointing to the database above and variable `ALLOWED_ORIGIN=https://ziontechnyp.github.io`.
-5. Confirm D1 has the four Phase 1 tables from `worker/migrations/0001_phase1.sql`.
-6. Open the GitHub Pages site at `https://ziontechnyp.github.io/church-management-platform/`.
-7. Choose **First-time setup**, enter the bootstrap token, your name, admin email and a unique password of at least 12 characters.
-8. After the first Main Admin is created, delete the `BOOTSTRAP_TOKEN` secret from Cloudflare.
-9. Sign in and test creating, editing and deactivating a test church before using real records.
+## Repositories
 
-## Deployment notes
-- GitHub Pages deploys the static site from the `docs/` directory using `.github/workflows/pages.yml`.
-- The Worker configuration is in the root `wrangler.toml`.
-- The browser API URL is configured in `docs/js/config.js`.
-- The D1 schema migration is `worker/migrations/0001_phase1.sql`.
+- Web/Admin/backend: https://github.com/ziontechnyp/church-management-platform
+- Native Android: https://github.com/ziontechnyp/zion-church-native-android
 
-## Security rules
-- Never commit API tokens, bootstrap tokens, passwords, real member data, attendance data or financial data.
-- Do not put sensitive records in public Google Sheets.
-- Do not add Phase 2 modules until Phase 1 is tested and the production security checklist is completed.
+The native Android repository contains the Kotlin/Compose app. Do not use the legacy Capacitor files or the android folder in this web repository as the Android deliverable.
+
+## Platform capabilities
+
+The backend and Admin website contain multi-church administration, Main Admin and Small Admin roles, church/member records, role-scoped attendance, events and content management, prayer-request review, finance transactions and event balances, notifications, approval flows, donation settings, audit records and the related public User APIs.
+
+The native Android application contains User and Admin Compose screens and uses separate member/Admin sessions. The iOS experience remains the website.
+
+## Infrastructure
+
+- D1 database: church-management-platform
+- D1 database ID: 83044272-9809-4636-b8c8-a45c093d216b
+- Worker settings and bindings are managed in Cloudflare.
+- Web pages deploy from docs/ using .github/workflows/pages.yml.
+- Worker source is worker/index.js.
+- Browser API base URL is docs/js/config.js.
+
+## Security and release
+
+- Keep passwords, service-account private keys, signing keys and API tokens out of source control.
+- Admin permissions are checked by the Worker. Client-side hiding of Admin screens is not a security boundary.
+- Notification delivery must be tested on real registered devices; a Firebase accepted count does not prove that a person received or opened a notification.
+- Finance entries linked to events must respect the server-side event-end rule for expenses.
+- Do not publish a production release until physical-device testing, role/permission testing, privacy and data-safety review, backup/recovery review, payment reconciliation and the Android signing/Play Console steps are complete.
+
+See MOBILE_APP_SETUP.md for Android/iOS architecture and production acceptance criteria. See FCM_SETUP.md for notification setup and the device-test procedure.
