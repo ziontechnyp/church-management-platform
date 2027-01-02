@@ -481,7 +481,7 @@ async function saveNotificationRecord(data){
  const button=$('save'),audience=data.recipient_scope||'CHURCH';
  if(audience==='CHURCH'&&!data.church_id){formMessage('Choose one church before sending.','error');return;}
  if(audience==='ALL'&&me.role!=='MAIN_ADMIN'){formMessage('Only Main Admin can send to All users.','error');return;}
- if(audience==='ALL')delete data.church_id;
+ if(audience==='ALL'){delete data.church_id;delete data.target_item_id;}
  button.disabled=true;button.textContent='Sending…';
  try{
   const result=await api('/api/notifications/send',{method:'POST',body:JSON.stringify(data)});
@@ -501,6 +501,9 @@ function updateQuizFields(){
 }
 function renderForm(){
  const def=defs[current];$('entry').replaceChildren();
+ $('save').disabled=false;
+ $('financeGateNote').hidden=true;
+ $('financeSummary').hidden=current!=='finance';
  const contentAudience=['events','songs','quotes','verses','quizzes','groups','media'].includes(current);
  const notificationAudience=current==='notifications';
  if(contentAudience){
@@ -521,7 +524,10 @@ function renderForm(){
   const globalScope=!!scopeControl&&scopeControl.value!=='CHURCH';
   churchField.hidden=globalScope;
   if(churchControl){churchControl.required=!globalScope&&(contentAudience||notificationAudience||!!def.churchRequired);churchControl.disabled=globalScope;}
-  if(notificationAudience){const target=$('entry').elements.target_item_id;if(target)target.disabled=globalScope||$('entry').elements.target_screen?.value==='home';}
+  if(notificationAudience){
+   const target=$('entry').elements.target_item_id;
+   if(target){if(globalScope)target.value='';target.disabled=globalScope||$('entry').elements.target_screen?.value==='home';}
+  }
   if($('save'))$('save').hidden=!canCreateCurrent();
  };
  if(scopeControl){scopeControl.addEventListener('change',syncAudience);if(me.role!=='MAIN_ADMIN'){scopeControl.value='CHURCH';scopeControl.disabled=true;}}
