@@ -393,33 +393,46 @@ function addField(field){
  return label;
 }
 let financeEvents=[];
+let financeTotals={};
 let financeGateTimer=null;
 function financeMoney(value){
  return '₹'+(Number(value||0)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 }
-function renderFinanceSummary(items){
+function renderFinanceSummary(items,totals=financeTotals){
  const box=$('financeSummary');if(!box)return;
  box.replaceChildren();box.hidden=current!=='finance';
  if(current!=='finance')return;
- if(!items.length){
-  const note=document.createElement('p');note.className='muted';
-  note.textContent='Choose one church to see each meeting’s received amount, expenses and remaining balance.';
-  box.append(note);return;
- }
- for(const event of items){
+ const hasTotals=Number(totals.entry_count||0)>0;
+ const addCard=(title,received,spent,balance,status='')=>{
   const card=document.createElement('div');card.className='finance-summary-card';
-  const heading=document.createElement('h4');heading.textContent=event.title||'Untitled event';card.append(heading);
+  const heading=document.createElement('h4');heading.textContent=title;card.append(heading);
   const values=document.createElement('div');values.className='finance-summary-values';
-  for(const [label,value] of [['Received',event.income_minor],['Spent',event.expense_minor],['Remaining',event.balance_minor]]){
+  for(const [label,value] of [['Received',received],['Spent',spent],['Remaining',balance]]){
    const cell=document.createElement('div'),caption=document.createElement('span'),amount=document.createElement('b');
    caption.textContent=label;amount.textContent=financeMoney(value);cell.append(caption,amount);values.append(cell);
   }
   card.append(values);
-  const state=document.createElement('p');state.className='finance-summary-status';
+  if(status){const note=document.createElement('p');note.className='finance-summary-status';note.textContent=status;card.append(note);}
+  box.append(card);
+ };
+ if(!hasTotals&&!items.length){
+  const note=document.createElement('p');note.className='muted';
+  note.textContent='No finance entries or meetings are recorded for this church yet.';
+  box.append(note);return;
+ }
+ if(hasTotals){
+  addCard('All church transactions',totals.income_minor,totals.expense_minor,totals.balance_minor,
+   Number(totals.entry_count)+' records · includes meeting-linked and general transactions.');
+  if(Number(totals.general_count||0)>0){
+   addCard('General / unlinked transactions',totals.general_income_minor,totals.general_expense_minor,totals.general_balance_minor,
+    Number(totals.general_count)+' records not linked to a meeting. These are excluded from meeting-wise balances.');
+  }
+ }
+ for(const event of items){
   const eventEnd=Date.parse(event.end_at||'');
   const ended=Number.isFinite(eventEnd)&&Date.now()>=eventEnd;
-  state.textContent=ended?'Event ended — expense entries are enabled.':event.end_at?'Expenses unlock after '+new Date(event.end_at).toLocaleString():'Set the event end date and time before entering expenses.';
-  card.append(state);box.append(card);
+  addCard(event.title||'Untitled event',event.income_minor,event.expense_minor,event.balance_minor,
+   ended?'Event ended — expense entries are enabled.':event.end_at?'Expenses unlock after '+new Date(event.end_at).toLocaleString():'Set the event end date and time before entering expenses.');
  }
 }
 function updateFinanceGate(){
@@ -445,7 +458,7 @@ async function loadFinanceEvents(){
  const keep=select.value;select.replaceChildren();
  const general=document.createElement('option');general.value='';general.textContent='General church record — not linked to an event';select.append(general);
  if(!selectedChurch||selectedChurch==='*'){
-  financeEvents=[];renderFinanceSummary(financeEvents);
+  financeEvents=[];financeTotals={};renderFinanceSummary(financeEvents,financeTotals);
   select.disabled=true;select.title='Choose one specific church to link this transaction to an event.';
   const note=document.createElement('option');note.value='';note.textContent='Choose one church first to see its events';select.append(note);
   updateFinanceGate();return;
@@ -453,6 +466,7 @@ async function loadFinanceEvents(){
  select.disabled=false;select.title='';
  const d=await api('/api/finance/events?church_id='+encodeURIComponent(selectedChurch));
  financeEvents=d.items||[];
+ financeTotals=d.totals||{};
  for(const event of financeEvents){
   const option=document.createElement('option');option.value=event.id;
   const start=event.start_at?' · starts '+new Date(event.start_at).toLocaleDateString():'';
@@ -461,7 +475,7 @@ async function loadFinanceEvents(){
   option.textContent=(event.title||'Untitled event')+start+end+balance;select.append(option);
  }
  if(keep)select.value=keep;
- renderFinanceSummary(financeEvents);updateFinanceGate();
+ renderFinanceSummary(financeEvents,financeTotals);updateFinanceGate();
 }
 async function loadNotificationTargets(){
  if(current!=='notifications')return;
@@ -707,7 +721,7 @@ async function saveRecord(){
  const scope=chosenChurch;
  if(Object.prototype.hasOwnProperty.call(data,'amount_rupees')){
   const rupees=Number(data.amount_rupees);
-  if(!Number.isFinite(rupees)||rupees<0){formMessage('Enter a valid amount in rupees.','error');return;}
+  if(!Number.isFinite(rupees)||rupees<=0){formMessage('Enter an amount greater than ₹0.','error');return;}
   data.amount_minor=Math.round(rupees*100);delete data.amount_rupees;
  }
  if(data.amount_minor!==undefined)data.amount_minor=Number(data.amount_minor);
