@@ -255,7 +255,7 @@ const defs={
     {key:'status',label:'Review status',type:'select',options:[['PENDING','Pending review'],['APPROVED','Approved'],['ARCHIVED','Archived']]},
     {key:'review_note',label:'Internal review note',type:'textarea',wide:true,placeholder:'Internal note — not visible to the requester'}
    ],
-   columns:[['display_name','Name'],['category','Category'],['urgency','Priority'],['requester_email','Email'],['requester_phone','Phone'],['request_text','Prayer request'],['is_private','Privacy'],['status','Status'],['created_at','Submitted']]
+   columns:[['church_id','Received by'],['display_name','Name'],['category','Category'],['urgency','Priority'],['requester_email','Email'],['requester_phone','Phone'],['request_text','Prayer request'],['is_private','Privacy'],['status','Status'],['created_at','Submitted']]
   },
  notifications:{
   label:'Push notifications',category:'Member activities',icon:'✉',
@@ -393,6 +393,7 @@ function addField(field){
  return label;
 }
 let financeEvents=[];
+let financeGateTimer=null;
 function financeMoney(value){
  return '₹'+(Number(value||0)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 }
@@ -415,7 +416,9 @@ function renderFinanceSummary(items){
   }
   card.append(values);
   const state=document.createElement('p');state.className='finance-summary-status';
-  state.textContent=event.event_ended?'Event ended — expense entries are enabled.':event.end_at?'Expenses unlock after '+new Date(event.end_at).toLocaleString():'Set the event end date and time before entering expenses.';
+  const eventEnd=Date.parse(event.end_at||'');
+  const ended=Number.isFinite(eventEnd)&&Date.now()>=eventEnd;
+  state.textContent=ended?'Event ended — expense entries are enabled.':event.end_at?'Expenses unlock after '+new Date(event.end_at).toLocaleString():'Set the event end date and time before entering expenses.';
   card.append(state);box.append(card);
  }
 }
@@ -428,7 +431,7 @@ function updateFinanceGate(){
  let blocked=false,message='';
  if(entryType==='EXPENSE'&&eventId){
   if(!event||!event.end_at){blocked=true;message='Expenses for this event are locked. Add the event end date and time first.';}
-  else if(!event.event_ended){blocked=true;message='Record the money received now. Event expenses unlock after '+new Date(event.end_at).toLocaleString()+'.';}
+  else if(!(Number.isFinite(Date.parse(event.end_at))&&Date.now()>=Date.parse(event.end_at))){blocked=true;message='Record the money received now. Event expenses unlock after '+new Date(event.end_at).toLocaleString()+'.';}
  }
  if(note){note.hidden=!message;note.textContent=message;}
  if($('save')){
@@ -500,6 +503,7 @@ function updateQuizFields(){
  }
 }
 function renderForm(){
+ if(financeGateTimer){clearInterval(financeGateTimer);financeGateTimer=null;}
  const def=defs[current];$('entry').replaceChildren();
  $('save').disabled=false;
  $('financeGateNote').hidden=true;
@@ -538,6 +542,7 @@ function renderForm(){
   $('entry').elements.entry_type?.addEventListener('change',updateFinanceGate);
   $('entry').elements.event_id?.addEventListener('change',updateFinanceGate);
   loadFinanceEvents().catch(e=>formMessage('Could not load events: '+e.message,'error'));
+  financeGateTimer=setInterval(updateFinanceGate,15000);
  }
  $('formHeading').textContent=editingRecord?'Edit '+def.label:(current==='notifications'?'Send a push notification':'Add a record');
  $('formHelp').textContent=editingRecord?'Update the details and save your changes.':def.help;
