@@ -625,7 +625,7 @@ function humanValue(key,value,row){
  if(key==='urgency')return value==='URGENT'?'Urgent':'Normal';
  if(key==='is_active')return String(value)==='1'||value===true?'Active':'Inactive';
  if(key==='status')return String(value).replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
- if(key==='target_screen')return ({home:'Church home',events:'Events',songs:'Songs',quotes:'Encouragement'})[value]||String(value);
+ if(key==='target_screen')return ({home:'Church home',events:'Events',songs:'Songs',quotes:'Encouragement',quizzes:'Quizzes',audiobooks:'Audiobooks',videos:'Videos',verses:'Daily verses',groups:'Groups'})[value]||String(value);
  if(['start_at','end_at','starts_at','ends_at','sent_at','created_at','reviewed_at'].includes(key)){
   const d=new Date(value);return isNaN(d)?String(value):d.toLocaleString();
  }
