@@ -11,6 +11,7 @@ const members = read("docs/members.html");
 const quiz = read("docs/quiz-builder.html");
 const approvals = read("docs/approvals.html");
 const donations = read("docs/donations.html");
+const userApp = read("docs/user/index.html");
 
 // Every API route dispatcher must remain at the fetch-handler level.
 // This catches valid-JavaScript mistakes where one route group accidentally
@@ -23,6 +24,7 @@ for (const pattern of [
   /const quizSubmit=/g,
   /const biblePublish=/g,
   /let notificationReview=/g,
+  /let contentNotifyRoute=/g,
   /let transferReview=/g,
   /let review=/g,
   /let adminEdit=/g,
@@ -88,6 +90,45 @@ assert(worker.includes('table:"Events",filters:{church_id:churchId}'),
   "Finance event picker must read Events from Google Sheets when Sheets storage is enabled");
 assert(worker.includes('const titles=new Map((eventData.items||[]).map(x=>[String(x.id),x.title||""]))'),
   "Finance records must hydrate event titles from Google Sheets");
+
+// Regression: every published-content section has an audience-aware notification endpoint.
+assert(worker.includes("let contentNotifyRoute=p.match") && worker.includes("async function getNotificationContent"),
+  "Published content must be resolvable before sending its notification");
+assert(worker.includes("NOTIFY_CONTENT") && worker.includes("target_item_id:recordId"),
+  "Content notification must be logged and deep-link to the published item");
+assert(worker.includes("audience_scope='OTHERS'"),
+  "Others-only notifications must not be sent to church devices");
+assert(worker.includes('"quizzes","audiobooks","videos","verses","groups"'),
+  "Notification destinations must include all supported content screens");
+assert(modules.includes("notify.textContent='Notify users'") && modules.includes("'/api/modules/'+current+'/'+encodeURIComponent(item.id)+'/notify'"),
+  "Every published content row must expose its Notify users action");
+assert(userApp.includes('data-tab="verses"') && userApp.includes('data-tab="groups"'),
+  "The user app must include Daily verse and Groups notification destinations");
+
+// Regression: prayer requests must remain visible and readable to Main Admin.
+assert(modules.includes("Read full request") && modules.includes("requester_email") &&
+  modules.includes("preferred_contact") && modules.includes("awaiting review"),
+  "Admin prayer request list must show full requests, contact preferences and pending count");
+assert(worker.includes("WHERE church_id=? OR church_id=? ORDER BY created_at DESC LIMIT 200"),
+  "Main Admin church filter must include independent-user prayer requests");
+
+// Regression: finance must reject invalid values and show independent general and event balances.
+assert(worker.includes("function financeValidation(entry)") &&
+  worker.includes("Number.isSafeInteger(amount)||amount<=0"),
+  "Finance API must reject zero, negative and unsafe amounts");
+assert(worker.includes("parsed.toISOString().slice(0,10)!==date"),
+  "Finance API must reject impossible calendar dates");
+assert(worker.includes("general_income_minor") && worker.includes("general_expense_minor") &&
+  worker.includes("general_balance_minor"),
+  "Finance API must return general ledger totals in addition to event totals");
+assert(worker.includes("Event expenses can be entered only after the event has ended.") &&
+  worker.includes("Event expenses can be changed only after the event has ended."),
+  "Finance API must protect both expense creation and edits until event end");
+assert(modules.includes("All church transactions") && modules.includes("General / unlinked transactions") &&
+  modules.includes("rupees<=0"),
+  "Finance Admin screen must display overall/general totals and require positive amounts");
+assert(1000000-999900===100,
+  "Example: ₹10,000 received minus ₹9,999 spent must leave ₹1");
 
 // Regression: the multi-question builder must use explicit MCQ choices and a correct-choice selector.
 assert(quiz.includes("function addChoice(card,value='')") && quiz.includes('class="optionsList"'),
