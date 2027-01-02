@@ -89,11 +89,15 @@ assert(worker.includes('table:"Events",filters:{church_id:churchId}'),
 assert(worker.includes('const titles=new Map((eventData.items||[]).map(x=>[String(x.id),x.title||""]))'),
   "Finance records must hydrate event titles from Google Sheets");
 
-// Regression: edit mode in the multi-question quiz builder must use actual newlines.
-assert(quiz.includes(String.raw`.join('\n')`),
-  "Quiz options must be reloaded as newline-separated choices");
-assert(!quiz.includes(String.raw`.join('\\n')`),
-  "Quiz options must not be joined with literal backslash-n text");
+// Regression: the multi-question builder must use explicit MCQ choices and a correct-choice selector.
+assert(quiz.includes("function addChoice(card,value='')") && quiz.includes('class="optionsList"'),
+  "Quiz builder must create individual MCQ choice inputs");
+assert(quiz.includes('class="correctOption"') && quiz.includes("Which choice is correct?"),
+  "Quiz builder must require an explicit correct MCQ choice");
+assert(quiz.includes("Choose the correct answer from the options in question"),
+  "Quiz builder must validate that the correct answer belongs to the supplied choices");
+assert(quiz.includes("Each multiple-choice question can have up to 8 choices"),
+  "Quiz builder must enforce its maximum choice count");
 
 // Regression: quiz management uses the dedicated multi-question builder.
 assert(!modules.includes("keys:['quizzes','prayer_requests','notifications']"),
