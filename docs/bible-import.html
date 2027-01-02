@@ -4,8 +4,23 @@
 <div class="layout"><aside class="side"><a class="brand" href="dashboard.html"><span class="brand-mark">Z</span><span class="brand-copy">Zion Admin<small>Church workspace</small></span></a><div class="nav-section">Workspace</div><a href="dashboard.html" data-nav="dashboard.html">⌂ Overview</a><a href="churches.html" data-nav="churches.html">▦ Churches</a><a href="members.html" data-nav="members.html">♙ Members</a><div class="nav-section">People & operations</div><a href="admins.html" data-nav="admins.html">♧ Admin roles</a><a href="attendance.html" data-nav="attendance.html">✓ Attendance</a><a href="modules.html" data-nav="modules.html">▤ Church content</a><a href="approvals.html" data-nav="approvals.html">◷ Requests & approvals</a><a href="quiz-builder.html" data-nav="quiz-builder.html">? Multi-question quizzes</a><a href="bible-import.html" data-nav="bible-import.html">✝ Bible translation import</a><a href="donations.html" data-nav="donations.html">₹ UPI donations</a><div id="navlinks" class="nav-extra"></div>
 </aside>
 <main class="main"><header><b>Bible translation library</b><button id="out" class="secondary">Sign out</button></header><section class="content wrap"><div class="eyebrow">SCRIPTURE LIBRARY</div><h1>Import an authorised Bible translation</h1><p class="muted">Upload a JSON file containing the translation licence, books and verses. The importer uploads verses in batches and publishes only after validation.</p>
-<div class="notice"><b>Copyright and distribution requirement</b><p>Only import Bible text that Zion is legally authorised to reproduce and offer for offline download. Record the correct licence and copyright notice. Do not upload copyrighted translation text without permission.</p></div>
-<article class="card"><label class="field">Translation JSON file<input id="file" type="file" accept=".json,application/json"></label><label><input id="rights" type="checkbox"> I confirm that Zion has permission to store, publish and permit offline downloads of this translation.</label><button id="import" class="primary" type="button">Import and publish translation</button><p id="status" class="status" role="status"></p></article>
+<div class="notice"><b>Copyright and distribution requirement</b><p>Only import Bible text that Zion is legally authorised to reproduce and offer to users. Record the correct licence and copyright notice. Do not upload copyrighted translation text without permission. Tick the permission box only after confirming Zion has the right to store and publish this text, including offline downloads when enabled.</p></div>
+<article class="card">
+ <h2>How the import works</h2>
+ <ol>
+  <li>Prepare one JSON file with translation details, licence information, Bible books and every verse.</li>
+  <li>Select the JSON file and choose <b>Check file</b>. Zion checks the book list, verse numbering and required licence details before uploading.</li>
+  <li>Review the translation summary. Tick the rights confirmation only when permission is verified.</li>
+  <li>Choose <b>Import and publish</b>. Zion creates the translation, saves the book list, uploads verses in batches of up to 500, then publishes it for the native Bible reader.</li>
+ </ol>
+ <p class="muted">A large translation can take several upload batches. Do not close the page during import. If an import stops after the translation was created, check the translation list before trying again so you do not create duplicate translation codes.</p>
+ <label class="field">Translation JSON file<input id="file" type="file" accept=".json,application/json"></label>
+ <button id="preview" class="secondary" type="button">Check file</button>
+ <div id="previewDetails" class="muted" aria-live="polite"></div>
+ <label><input id="rights" type="checkbox"> I confirm that Zion has permission to store and publish this translation, including offline downloads when enabled.</label>
+ <button id="import" class="primary" type="button">Import and publish translation</button>
+ <p id="status" class="status" role="status"></p>
+</article>
 <h2>Expected JSON structure</h2><pre class="card" style="overflow:auto">{
   "translation": {
     "code": "MYTEL",
@@ -32,14 +47,64 @@
 const API=APP_CONFIG.API_BASE_URL,token=sessionStorage.getItem('cmp_session'),$=id=>document.getElementById(id);
 if(!token)location.href='index.html';
 async function api(path,body){const r=await fetch(API+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d}
-$('import').onclick=async()=>{let file=$('file').files[0];if(!file)return $('status').textContent='Select a JSON file first.';if(!$('rights').checked)return $('status').textContent='Confirm that you have offline distribution rights first.';
-const button=$('import');button.disabled=true;$('status').textContent='Reading translation file…';
-try{const data=JSON.parse(await file.text()),t=data.translation||{},books=data.books||[];if(!books.length)throw new Error('The JSON contains no books.');
-const meta=await api('/api/admin/bible/translations',{code:t.code,name:t.name,language:t.language,license_name:t.license_name,license_url:t.license_url,copyright_notice:t.copyright_notice,offline_download_allowed:t.offline_download_allowed===true});
-const bookResult=await api('/api/admin/bible/books',{translation_id:meta.translation_id,books:books.map(b=>({book_order:b.book_order,name:b.name,abbreviation:b.abbreviation,chapter_count:b.chapter_count}))});
-let total=0;
-for(const book of books){const saved=bookResult.books.find(x=>Number(x.book_order)===Number(book.book_order));if(!saved)throw new Error('Could not map book '+book.name);const verses=book.verses||[];for(let offset=0;offset<verses.length;offset+=500){const batch=verses.slice(offset,offset+500).map(v=>({chapter_number:v.chapter_number,verse_number:v.verse_number,verse_text:v.verse_text}));await api('/api/admin/bible/verses/import',{translation_id:meta.translation_id,book_id:saved.book_id,verses:batch});total+=batch.length;$('status').textContent='Imported '+total+' verses…';}}
-const published=await api('/api/admin/bible/translations/'+meta.translation_id+'/publish',{});$('status').textContent='Published '+t.name+'. '+published.books+' books and '+published.verses+' verses are now available for the Bible reader and offline download.';
-}catch(e){$('status').textContent='Import stopped: '+e.message}finally{button.disabled=false}};
+function validateTranslation(data){
+ const t=data?.translation||{},books=data?.books||[];
+ if(!t.code||!t.name||!t.language||!t.license_name||!t.copyright_notice)throw new Error('Translation code, name, language, licence name and copyright notice are required.');
+ if(!Array.isArray(books)||!books.length)throw new Error('The JSON must contain at least one Bible book.');
+ const seenBooks=new Set();let verseCount=0,chapterCount=0;
+ for(const book of books){
+  const order=Number(book.book_order),chapters=Number(book.chapter_count),verses=book.verses||[];
+  if(!Number.isInteger(order)||order<1||!book.name||!Number.isInteger(chapters)||chapters<1||!Array.isArray(verses))throw new Error('Each book needs a valid order, name, chapter count and verses array.');
+  if(seenBooks.has(order))throw new Error('Duplicate book_order '+order+'. Each book must have a unique order.');
+  seenBooks.add(order);
+  const seenVerses=new Set();
+  for(const verse of verses){
+   const chapter=Number(verse.chapter_number),number=Number(verse.verse_number);
+   if(!Number.isInteger(chapter)||chapter<1||chapter>chapters||!Number.isInteger(number)||number<1||!String(verse.verse_text||'').trim())throw new Error('Book '+book.name+' contains a verse with invalid chapter, verse number or text.');
+   const key=chapter+':'+number;if(seenVerses.has(key))throw new Error('Duplicate verse '+key+' in '+book.name+'.');seenVerses.add(key);
+  }
+  chapterCount+=chapters;verseCount+=verses.length;
+  if(!verses.length)throw new Error('Book '+book.name+' has no verses.');
+ }
+ if(!seenBooks.has(1))throw new Error('The first book must use book_order 1.');
+ return {translation:t,books,bookCount:books.length,chapterCount,verseCount};
+}
+async function readAndCheck(){
+ const file=$('file').files[0];if(!file)throw new Error('Select a JSON file first.');
+ const data=JSON.parse(await file.text()),checked=validateTranslation(data);
+ const t=checked.translation;
+ $('previewDetails').textContent=t.name+' · '+t.language+' · '+checked.bookCount+' books · '+checked.chapterCount+' chapters · '+checked.verseCount.toLocaleString()+' verses · Licence: '+t.license_name;
+ return checked;
+}
+$('preview').onclick=async()=>{
+ $('preview').disabled=true;$('previewDetails').textContent='Checking file…';
+ try{const checked=await readAndCheck();$('previewDetails').textContent+=' · File structure looks valid. Review licence details before importing.';$('status').textContent='File check passed. No verses have been uploaded yet.';}
+ catch(e){$('previewDetails').textContent='';$('status').textContent='Check failed: '+e.message;}
+ finally{$('preview').disabled=false;}
+};
+$('import').onclick=async()=>{
+ const button=$('import');if(!$('rights').checked)return $('status').textContent='Confirm that Zion has the required rights before importing.';
+ button.disabled=true;$('preview').disabled=true;$('status').textContent='Checking translation file…';
+ try{
+  const checked=await readAndCheck(),t=checked.translation,books=checked.books;
+  $('status').textContent='Creating translation record…';
+  const meta=await api('/api/admin/bible/translations',{code:t.code,name:t.name,language:t.language,license_name:t.license_name,license_url:t.license_url,copyright_notice:t.copyright_notice,offline_download_allowed:t.offline_download_allowed===true});
+  const bookResult=await api('/api/admin/bible/books',{translation_id:meta.translation_id,books:books.map(b=>({book_order:b.book_order,name:b.name,abbreviation:b.abbreviation,chapter_count:b.chapter_count}))});
+  let total=0;
+  for(const book of books){
+   const saved=bookResult.books.find(x=>Number(x.book_order)===Number(book.book_order));
+   if(!saved)throw new Error('Could not map book '+book.name);
+   const verses=book.verses||[];
+   for(let offset=0;offset<verses.length;offset+=500){
+    const batch=verses.slice(offset,offset+500).map(v=>({chapter_number:v.chapter_number,verse_number:v.verse_number,verse_text:v.verse_text}));
+    await api('/api/admin/bible/verses/import',{translation_id:meta.translation_id,book_id:saved.book_id,verses:batch});
+    total+=batch.length;$('status').textContent='Uploaded '+total.toLocaleString()+' / '+checked.verseCount.toLocaleString()+' verses…';
+   }
+  }
+  const published=await api('/api/admin/bible/translations/'+meta.translation_id+'/publish',{});
+  $('status').textContent='Published '+t.name+'. '+published.books+' books and '+published.verses.toLocaleString()+' verses are available in the Bible reader. Offline download is '+(t.offline_download_allowed===true?'enabled for this translation.':'not enabled for this translation.');
+ }catch(e){$('status').textContent='Import stopped: '+e.message+' Check the translation list before retrying, because the translation record may already have been created.';}
+ finally{button.disabled=false;$('preview').disabled=false;}
+};
 $('out').onclick=()=>{sessionStorage.removeItem('cmp_session');location.href='index.html'};
 </script></body></html>
