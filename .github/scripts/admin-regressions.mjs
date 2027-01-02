@@ -94,7 +94,7 @@ assert(quiz.includes("function addChoice(card,value='')") && quiz.includes('clas
   "Quiz builder must create individual MCQ choice inputs");
 assert(quiz.includes('class="correctOption"') && quiz.includes("Which choice is correct?"),
   "Quiz builder must require an explicit correct MCQ choice");
-assert(quiz.includes("Choose the correct answer from the options in question"),
+assert(quiz.includes("q.answer_options.some(x=>x.toLowerCase()===q.correct_answer.toLowerCase())"),
   "Quiz builder must validate that the correct answer belongs to the supplied choices");
 assert(quiz.includes("Each multiple-choice question can have up to 8 choices"),
   "Quiz builder must enforce its maximum choice count");
