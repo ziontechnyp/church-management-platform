@@ -553,6 +553,14 @@ function renderForm(){
    const element=$('entry').elements[field.key];if(!element)continue;
    if(field.key==='amount_rupees'){element.value=(Number(editingRecord.amount_minor||0)/100).toFixed(2);continue;}
    if(editingRecord[field.key]===undefined)continue;
+   if(field.type==='datetime-local'&&editingRecord[field.key]){
+    const date=new Date(editingRecord[field.key]);
+    if(!Number.isNaN(date.valueOf())){
+     const pad=n=>String(n).padStart(2,'0');
+     element.value=date.getFullYear()+'-'+pad(date.getMonth()+1)+'-'+pad(date.getDate())+'T'+pad(date.getHours())+':'+pad(date.getMinutes());
+    }
+    continue;
+   }
    element.value=editingRecord[field.key]??'';
   }
   const churchInput=$('entry').elements.church_id;if(churchInput)churchInput.value=editingRecord.church_id||'';
@@ -628,6 +636,13 @@ async function saveRecord(){
  if(!form.reportValidity())return;
  const data=Object.fromEntries(new FormData(form));
  if(current==='notifications'){saveNotificationRecord(data);return;}
+ for(const key of ['start_at','end_at','starts_at','ends_at']){
+  if(data[key]){
+   const date=new Date(data[key]);
+   if(Number.isNaN(date.valueOf())){formMessage('Enter a valid event date and time.','error');return;}
+   data[key]=date.toISOString();
+  }
+ }
  const chosenChurch=data.church_id||'';
  const audienceScope=data.audience_scope||'CHURCH';
  delete data.church_id;
