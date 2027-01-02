@@ -1,89 +1,101 @@
-# Zion Church mobile app
+# Zion Church platform — mobile architecture and release guide
 
-The mobile release is the **User App only**. The Admin Panel is not bundled into the public app.
+## Required platform architecture
 
-## Current packaging choice
+This project uses one shared Zion backend and two client experiences:
 
-- Native container: Capacitor 9
-- Android and iOS share the existing User App in `docs/user`
-- App display name: `Zion Church`
-- Provisional application/bundle identifier: `com.ziontechnyp.churchplatform`
-- API: the existing Cloudflare Worker
-- Push: Firebase Cloud Messaging through `@capacitor-firebase/messaging`
+- **Android:** one fully native Kotlin + Jetpack Compose application containing both the User experience and the secure Admin experience. The Admin panel is a native Compose screen, not a WebView or a website wrapper.
+- **iOS:** web-only access. iPhone and iPad users use the responsive User and Admin websites in Safari. Do not generate or package an iOS native app for this release.
+- **Shared data:** Android User, Android Admin, and the iOS websites use the same Cloudflare Worker API, D1 database, church records, content, event records, notification system and server-side permissions.
 
-The bundle identifier is a release identity. Confirm it before the first store submission; do not change it after publishing.
+The separate Zion Android repository is:
 
-## Project prerequisites
+https://github.com/ziontechnyp/zion-church-native-android
 
-- Node.js 24 or newer and npm
-- Android: Android Studio 2026.1.4 or newer, Android SDK and a test device/emulator
-- iOS: a Mac with the Xcode version required by Capacitor 9
-- Install the repository dependencies with `npm install`
+The web/Admin/backend repository is:
 
-## Create native projects
+https://github.com/ziontechnyp/church-management-platform
 
-From the repository root:
+The deployed API is:
 
-```bash
-npm install
-npm run cap:add:android
-npm run cap:sync
-npm run cap:open:android
-```
+https://church-management-platform-api.zion-church-admin.workers.dev
 
-For iOS, run on macOS:
+The website entry points are:
 
-```bash
-npm run cap:add:ios
-npm run cap:sync
-npm run cap:open:ios
-```
+- Admin: https://ziontechnyp.github.io/church-management-platform/
+- User: https://ziontechnyp.github.io/church-management-platform/user/
 
-Capacitor copies the contents of `docs/user` into the native app. Keep the app's entry page at `docs/user/index.html`.
+## Android implementation
 
-## Firebase native push setup
+The native project is under zion-native-android-starter/ in the Android repository.
 
-**Use npm/native Firebase configuration for the store app.** The Web App script-tag configuration and VAPID key described in `FCM_SETUP.md` are only for the optional GitHub Pages browser preview; they are not a substitute for Android/iOS Firebase registration.
+- Application ID: com.ziontechnyp.churchplatform
+- Language: Kotlin
+- UI: Jetpack Compose and Material 3
+- Target SDK: 36
+- Backend: the shared Cloudflare Worker and D1 database
+- Push: Firebase Cloud Messaging
 
-The browser push code remains for the web preview. Store builds use the native Firebase Messaging plugin from `mobile/native-push.js`, bundled into `docs/user/native-push.bundle.js` during `npm run build`.
+The native app has separate User and Admin sessions. Admin authentication uses /api/login, /api/me and the existing role/permission checks. Member authentication uses the /api/app/* endpoints. The backend remains the source of truth for Main Admin and Small Admin access; the client does not grant permissions itself.
 
-1. Create/select one Firebase project for Zion.
-2. Register an Android app using package name `com.ziontechnyp.churchplatform`.
-3. Download `google-services.json` and place it in `android/app/`.
-4. Register an iOS app using the same bundle identifier. Download `GoogleService-Info.plist` and add it to the iOS app target in Xcode.
-5. In Apple Developer, create an APNs authentication key and upload it to Firebase Project Settings → Cloud Messaging.
-6. Enable Firebase Cloud Messaging API v1 for the project.
-7. Do not enable Firebase Installation ID mode in the native plugin configuration while the Worker is still storing FCM registration tokens. The native integration will register an FCM token with the existing `/api/push/register` endpoint.
-8. Add platform-specific push permission strings/capabilities and test notifications on real devices. iOS push requires a paid Apple Developer account and APNs configuration.
+The native Admin entry is available from More → Administrator panel. It includes the dashboard for Main Admin, church selection, members, church records, attendance sessions and marking, content modules, prayer-request review, finance entries, notification history and approval actions supported by the current native implementation.
 
-Never commit APNs private keys, signing certificates, keystores, or passwords. Keep them in the relevant secret manager.
+Do not use the legacy android/ Capacitor folder in the web repository as the Android application. Do not add a WebView-based Admin panel.
 
-## App features implemented in the native scaffold
+## Build a debug APK
 
-- Native FCM registration, foreground notification handling and notification-tap routing to the selected Church, Events, Songs or Encouragement destination
-- Optional notification opt-in and opt-out, with token refresh handling
-- Android back-button handling, safe external links and the native share sheet
-- Local Saved library for songs, encouragement and events, stored on the device
-- Device-local event reminders scheduled 30 minutes before an event
-- Offline cache for previously loaded churches and public content
-- App icon and native splash resources generated for Android
-- Privacy and support pages linked from the User App (publisher/contact placeholders still need replacement)
+From the Android repository:
 
-## Remaining release work
+1. Open the zion-native-android-starter directory in Android Studio.
+2. Use JDK 17 and Android SDK 36.
+3. Build app → assembleDebug, or run the GitHub Actions workflow Build Zion Church Android APK.
+4. Install the generated APK on a test device and test User and Admin sign-in separately.
 
-- Generate and compile the iOS native project on a macOS/Xcode runner
-- Configure Firebase Android and iOS app registrations and test FCM on physical devices
-- Configure APNs and the Cloudflare FCM service-account secret
-- Replace all publisher/contact placeholders in the privacy and support pages
-- Complete accessibility and device-size testing, release signing and store screenshots
-- Complete Google Play and App Store metadata and production policy declarations
+A successful debug build proves compilation only. It is not a production-signed build and does not prove that every screen works on physical devices.
 
-## Store-release notes
+## Firebase and push notifications
 
-As of 31 August 2026, Google Play requires new apps and app updates to target Android 16 (API level 36) or higher. Keep the Android target SDK at API 36 or higher and re-check the Play Console policy immediately before submission.
+Use Firebase project zion-church-platform-2027 for the Android app. Keep sender credentials in Cloudflare Worker secrets and Firebase configuration in the Android project. Never place FCM service-account private keys or keystore passwords in source control.
 
-Apple requires an accessible privacy policy link in the app and in App Store Connect metadata. It must explain collection, use, third-party sharing, retention, and deletion/request processes. Apple also reviews minimum app functionality; the release must provide a useful native app experience rather than only acting as a thin website wrapper.
+Before release, test on physical Android devices:
 
-## Current status
+- User token registration after church / Others selection.
+- Foreground and background delivery.
+- Tap-through to the correct content screen.
+- Church-only, All users and Others-only targeting.
+- Small Admin request approval and Main Admin notification review.
+- Expired or invalid FCM token handling.
 
-The repository now contains the Capacitor configuration, pinned npm dependencies, native FCM registration bridge, native notification-tap routing, and a Pages build step for the shared web/native bridge. The Worker now labels each device subscription as web, Android or iOS so native notifications can be delivered with an OS-visible notification payload while browser subscriptions retain data-only delivery. The `0006_native_push_platform.sql` migration has been applied and verified in D1. The Android project folder and native app resources have been generated and committed; the CI debug APK compile is the next verification. The iOS project is still waiting for its macOS generation job. Firebase Android/iOS registrations, APNs key upload, production sender secrets, app-store signing and submissions are not yet configured or verified.
+## Production signing and Google Play
+
+The Android repository contains PLAY_STORE_RELEASE.md and a signed App Bundle workflow. Configure the following GitHub Actions secrets there:
+
+- ANDROID_KEYSTORE_BASE64
+- ANDROID_KEYSTORE_PASSWORD
+- ANDROID_KEY_ALIAS
+- ANDROID_KEY_PASSWORD
+
+Keep a secure offline backup of the keystore. Do not send the keystore or passwords in chat or commit them to Git.
+
+Run the Signed Zion Play Store App Bundle workflow only after a release candidate is tested. It produces a signed AAB artifact; it does not submit the app to Google Play automatically.
+
+Complete the Play Console account, app listing, screenshots, privacy policy, Data safety, content rating, target audience, app access instructions and review submission separately.
+
+## iOS web access
+
+Do not create an iOS binary. Test both website experiences in Safari on iPhone and iPad, including login, responsive layout, forms, content playback, notifications available to the web client, and navigation. Confirm privacy/contact details and website HTTPS before public launch.
+
+## Production acceptance checklist
+
+- [ ] User and Admin workflows tested on physical Android devices.
+- [ ] Main Admin and each Small Admin permission scope tested, including denied operations.
+- [ ] User-created prayer requests appear in the right Admin church / Others views.
+- [ ] Content changes made by Admin appear in Android User and iOS web clients.
+- [ ] Finance entries, totals, event linkage and event-end expense rule verified.
+- [ ] FCM delivered to real registered devices for each audience.
+- [ ] Offline Bible downloads tested using a translation whose licence explicitly permits offline distribution.
+- [ ] Audio and video providers tested on physical devices and weak networks.
+- [ ] UPI app handoff tested with the recipient VPA and settlement reconciled from actual payment evidence.
+- [ ] API access controls, rate limits, backups and restore procedure reviewed.
+- [ ] Privacy policy, support contacts and store declarations finalised.
+- [ ] Signed release AAB built, installed/tested through Play internal testing, then submitted.
