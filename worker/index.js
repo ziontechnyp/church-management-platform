@@ -662,11 +662,11 @@ if(contentNotifyRoute&&req.method==="POST"){
  }
 }
 if(p==="/api/notifications/send"&&req.method==="POST"){
- const b=await req.json(),requestedChurch=clean(b.church_id,64),rawScope=String(b.recipient_scope|| (requestedChurch==="*"?"ALL":requestedChurch?"CHURCH":"ALL")).toUpperCase(),scope=rawScope==="OTHERS"?"ALL":rawScope,title=clean(b.title,120),message=clean(b.message,1000),screen=clean(b.target_screen,20).toLowerCase(),itemId=clean(b.target_item_id,100);
- if(!["CHURCH","ALL"].includes(scope)||!title||!message)return out({error:"Choose One church or All users, then enter a notification title and message."},400,h);
+ const b=await req.json(),requestedChurch=clean(b.church_id,64),rawScope=String(b.recipient_scope|| (requestedChurch==="*"?"ALL":requestedChurch?"CHURCH":"ALL")).toUpperCase(),scope=rawScope,title=clean(b.title,120),message=clean(b.message,1000),screen=clean(b.target_screen,20).toLowerCase(),itemId=clean(b.target_item_id,100);
+ if(!["CHURCH","ALL","OTHERS"].includes(scope)||!title||!message)return out({error:"Choose one church, All users or Others, then enter a notification title and message."},400,h);
  if(!["home","events","songs","quotes","quizzes","audiobooks","videos","verses","groups"].includes(screen))return out({error:"Choose a valid destination screen."},400,h);
- if(scope==="ALL"){
-  if(u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can send notifications to All users (church and non-church users)."},403,h);
+ if(scope==="ALL"||scope==="OTHERS"){
+  if(u.role!=="MAIN_ADMIN")return out({error:"Only Main Admin can send notifications to All users or Others."},403,h);
   if(itemId)return out({error:"Specific published items can only be linked to one church notification."},400,h);
  }else{
   if(!requestedChurch||requestedChurch==="*")return out({error:"Choose one church for this notification."},400,h);
@@ -686,7 +686,7 @@ if(p==="/api/notifications/send"&&req.method==="POST"){
   return out({ok:true,id,status:"PENDING",message:"Request sent to Main Admin for approval."},201,h);
  }
  try{
-  await env.DB.prepare("INSERT INTO notification_requests(id,church_id,title,message,audience,status,requested_by,approved_by,recipient_scope,target_screen,target_item_id,target_item_title) VALUES(?,?,?,?,?,'SENDING',?,?, ?,?,?,?)").bind(id,storedChurch,title,message,scope==="ALL"?"ALL":"CHURCH",u.id,u.id,scope,screen,itemId||null,targetTitle).run();
+  await env.DB.prepare("INSERT INTO notification_requests(id,church_id,title,message,audience,status,requested_by,approved_by,recipient_scope,target_screen,target_item_id,target_item_title) VALUES(?,?,?,?,?,'SENDING',?,?, ?,?,?,?)").bind(id,storedChurch,title,message,scope==="CHURCH"?"CHURCH":"ALL",u.id,u.id,scope,screen,itemId||null,targetTitle).run();
  }catch(err){return out({error:"Notification could not be prepared."},400,h)}
  try{
   const delivery=await dispatchPush(env,record),sentAt=new Date().toISOString();
